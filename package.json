@@ -1,7 +1,7 @@
 {
   "name": "@reduck-ai/cli",
   "version": "0.0.0",
-  "description": "CLI for Reduck: run scripts against your browser, through the Reduck MCP.",
+  "description": "CLI for Reduck: run scripts against your browser.",
   "license": "MIT",
   "author": "Reduck AI <contact@reduck.ai> (https://reduck.ai)",
   "homepage": "https://github.com/reduck-ai/reduck-cli#readme",
@@ -42,10 +42,10 @@
     "smoke:cli": "tsx scripts/smoke_cli.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@reduck-ai/sdk": "^2.0.0",
+    "@reduck-ai/sdk": "^4.0.0",
     "commander": "15.1.0",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@tsconfig/node22": "22.0.7",

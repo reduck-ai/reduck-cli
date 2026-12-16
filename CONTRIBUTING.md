@@ -20,8 +20,8 @@ from `https://flock.reduck.ai/client/` into `tests/.runtime/`. Set
 | Variable             | Default                  | Use                                       |
 | -------------------- | ------------------------ | ----------------------------------------- |
 | `REDUCK_API_KEY`     | none                     | Authenticate with an API key, not OAuth.  |
-| `REDUCK_MCP_URL`     | `https://mcp.reduck.ai`  | The Reduck MCP that the commands call.    |
-| `REDUCK_APP_URL`     | `https://reduck.ai`      | The Reduck API.                           |
+| `REDUCK_MCP_URL`     | `https://mcp.reduck.ai`  | The Reduck MCP: sign-in and `skill`.      |
+| `REDUCK_APP_URL`     | `https://reduck.ai`      | The Reduck API that the commands call.    |
 | `REDUCK_FLOCK_URL`   | `https://flock.reduck.ai`| The flock host.                           |
 | `REDUCK_CONFIG`      | `~/.config/reduck/config.json` | Where the credentials are kept.     |
 | `REDUCK_EXPERIMENTAL`| none                     | `1` shows the experimental commands.      |
@@ -36,7 +36,7 @@ change to a command's help, run `pnpm readme`.
 ## Live smokes
 
 `smoke:auth` is offline: it uses a temporary config file and never touches
-yours. `smoke:cli` calls the real MCP with your own account, so build and sign
+yours. `smoke:cli` calls the real Reduck API with your own account, so build and sign
 in first:
 
 ```bash
@@ -53,8 +53,8 @@ pnpm smoke:auth
 PROBE=<host>/<slug> EXPECT=<substring> pnpm smoke:cli
 ```
 
-The run uses your default browser, so a paired device or a cloud browser must
-be available to your account. Set `REDUCK_MCP_URL` to test another MCP server.
+The run uses your paired extension, so one must be paired to your account. Set
+`REDUCK_APP_URL` and `REDUCK_MCP_URL` to test another Reduck server.
 
 ## Releases
 

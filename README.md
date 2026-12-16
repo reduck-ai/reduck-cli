@@ -26,7 +26,7 @@ Reduck CLI is a command-line tool that connects your browser to [Reduck](https:/
 
 ## Authentication
 
-`npx @reduck-ai/cli@latest login` runs an OAuth2 PKCE flow against the authorization server the MCP advertises, requesting a token scoped to the MCP. Credentials are stored in `~/.config/reduck/config.json` (mode `0600`) and refreshed automatically; `logout` clears them.
+`npx @reduck-ai/cli@latest login` runs an OAuth2 PKCE flow against the authorization server the MCP advertises, requesting tokens for the MCP and for the Reduck API, which the commands call. Credentials are stored in `~/.config/reduck/config.json` (mode `0600`) and refreshed automatically; `logout` clears them.
 
 You can also authenticate with an API key by setting `REDUCK_API_KEY`.
 
@@ -41,7 +41,7 @@ The commands, as `--help` prints them.
 ```text
 Usage: npx @reduck-ai/cli@latest [options] [command]
 
-Run Reduck scripts against your browser, via the Reduck MCP.
+Run Reduck scripts against your browser.
 
 Options:
   -V, --version               output the version number
@@ -55,16 +55,15 @@ Commands:
                               your own, your projects', and the official
                               scripts. With a handle, scopes to that owner.
   read [options] <script>     Read a saved script's contract (loggedIn +
-                              input/output JSON Schemas) via the MCP's
-                              read_script — the arg names to pass to `run`.
+                              input/output JSON Schemas) — the arg names to pass
+                              to `run`.
   skill [name]                Print Reduck skill docs to stdout. Public: you do
                               not need to sign in.
   whoami                      Show which Reduck account the CLI is authenticated
                               as.
-  run [options]               Run one or more saved scripts via the MCP's
-                              run_script — on your browser, via the paired
-                              extension. Repeat --script to run several at once,
-                              each on its own browser.
+  run [options]               Run one or more saved scripts on your browser,
+                              through the paired extension. Repeat --script to
+                              run several at once, each on its own browser.
   help [command]              display help for command
 
 Some commands are experimental and hidden from this list. Set REDUCK_EXPERIMENTAL=1 to show them.
@@ -117,8 +116,8 @@ Examples:
 ```text
 Usage: npx @reduck-ai/cli@latest read [options] <script>
 
-Read a saved script's contract (loggedIn + input/output JSON Schemas) via the
-MCP's read_script — the arg names to pass to `run`.
+Read a saved script's contract (loggedIn + input/output JSON Schemas) — the arg
+names to pass to `run`.
 
 Arguments:
   script             Script address as printed by `list`:
@@ -147,9 +146,8 @@ Examples:
 ```text
 Usage: npx @reduck-ai/cli@latest run [options]
 
-Run one or more saved scripts via the MCP's run_script — on your browser, via
-the paired extension. Repeat --script to run several at once, each on its own
-browser.
+Run one or more saved scripts on your browser, through the paired extension.
+Repeat --script to run several at once, each on its own browser.
 
 Options:
   --script <addr...>  A script to run: its address ([<handle>/]<host>/<slug>)
@@ -160,12 +158,12 @@ Options:
                       are coerced to the script's type: plain `siret=913…` stays
                       a string, pass JSON for arrays/objects (`ids=[1,2]`). Bind
                       a file input with `file:<input>=<path>` (e.g.
-                      `file:attachment=./banner.png`). The file is uploaded with
-                      the run, and the page gets it under the input's name, so
-                      pass the script's own name input if it has one
-                      (send_email: attachmentName). Repeat --script to run
-                      several at once, each on its own browser (see --sequential
-                      to chain them instead). (default: [])
+                      `file:attachment=./banner.png`). The file, up to 50 MB, is
+                      uploaded before the run, and the page gets it under the
+                      input's name, so pass the script's own name input if it
+                      has one (send_email: attachmentName). Repeat --script to
+                      run several at once, each on its own browser (see
+                      --sequential to chain them instead). (default: [])
   --sequential        Chain the --script list through ONE browser, in order,
                       instead of running them at once: each script inherits the
                       previous one's cookies, page and navigation (not its
@@ -180,8 +178,8 @@ Options:
                       list_script_versions). Only for single-script runs.
   -h, --help          display help for command
 
-Runs on your browser via the paired extension — the MCP auto-picks it,
-or pass --device <id> (see list_devices) to choose. Prints the script's result as
+Runs on your browser through the paired extension, or pass --device <id>
+(see list_devices) to choose a device. Prints the script's result as
 JSON on stdout (pipe it to jq); the run's step trace is read separately, through the
 MCP's read_run_trace({runId}).
 Repeat --script to run several at once, each on its own browser — stdout is then a
@@ -189,7 +187,7 @@ JSON array, one result per script, in the order given, and one failing does not 
 the others. Add --sequential to chain them through one browser instead (in order,
 stopping at the first failure — the rest then report that they never ran, so the array
 still has one entry per script). Exit code 0 iff every script succeeded. Set
-REDUCK_MCP_URL to use another MCP server, and run
+REDUCK_APP_URL and REDUCK_MCP_URL to use another Reduck server, and run
 `npx @reduck-ai/cli@latest login` once per server.
 
 Examples:
@@ -199,7 +197,7 @@ Examples:
   $ npx @reduck-ai/cli@latest run --script reduck/mail.google.com/send_email to=me@example.com subject=Hi attachmentName=banner.png file:attachment=./banner.png   # file input
   $ npx @reduck-ai/cli@latest run --script site.com/a --script site.com/b   # both at once, a browser each
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
-  $ REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title
+  $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title
 ```
 
 <!-- /from -->
