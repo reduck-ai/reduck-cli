@@ -128,6 +128,18 @@ export function operationsText(spec: Spec): string {
 	return rows.map(([m, p, s]) => `${m.padEnd(7)}${p.padEnd(width + 2)}${s}`.trimEnd()).join("\n");
 }
 
+/**
+ * The path resolved on the Reduck server. `//host/x` and `/\host/x` are paths that a URL parser
+ * resolves to another host, so the origin is checked after the resolution, not on the text.
+ */
+export function apiUrl(base: string, path: string): URL {
+	const url = new URL(path, base);
+	if (url.origin !== new URL(base).origin) {
+		throw new Error(`give a path of the Reduck API, such as /api/me: ${path}`);
+	}
+	return url;
+}
+
 function errorMessage(text: string): string {
 	try {
 		const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
@@ -144,12 +156,7 @@ function errorMessage(text: string): string {
  * host a download redirects to: fetch drops `Authorization` on a cross-origin hop, but not
  * `X-API-Key`. A presigned link needs no credential, so the next hop gets none.
  */
-async function send(
-	base: string,
-	req: ApiRequest,
-	auth: Record<string, string>
-): Promise<Response> {
-	const url = new URL(req.path, base);
+async function send(url: URL, req: ApiRequest, auth: Record<string, string>): Promise<Response> {
 	const res = await fetch(url, {
 		method: req.method,
 		headers: { ...auth, ...req.headers },
@@ -217,7 +224,8 @@ export function registerApiCommand(program: Command, deps: ApiDeps): void {
 					return;
 				}
 				const req = buildRequest(path, fields, opts, readInput);
-				const res = await send(deps.appTarget(), req, await deps.headers());
+				const url = apiUrl(deps.appTarget(), req.path);
+				const res = await send(url, req, await deps.headers());
 				if (!res.ok) {
 					console.error(
 						`error: ${errorMessage(await res.text())} (HTTP ${res.status} on ${req.method} ${req.path})`

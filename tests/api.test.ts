@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { promisify } from "node:util";
-import { buildRequest, operationsText, parseField } from "../src/api.ts";
+import { apiUrl, buildRequest, operationsText, parseField } from "../src/api.ts";
 
 const exec = promisify(execFile);
 const CLI = join(import.meta.dirname, "..", "src", "index.ts");
@@ -137,6 +137,16 @@ test("--input makes a POST, and refuses fields beside it", () => {
 
 test("a URL is refused: the credential goes to the Reduck server only", () => {
 	assert.throws(() => buildRequest("https://example.com/api/me", [], {}, () => ""), /not a URL/);
+});
+
+test("a path that resolves to another host is refused", async () => {
+	assert.throws(() => apiUrl("https://reduck.ai", "//evil.example/api/me"), /path of the Reduck API/);
+	assert.throws(() => apiUrl("https://reduck.ai", "/\\evil.example/api/me"), /path of the Reduck API/);
+	assert.equal(apiUrl("https://reduck.ai", "/api/me").href, "https://reduck.ai/api/me");
+	const out = await reduck("api", `//127.0.0.1:1/api/me`);
+	assert.equal(out.code, 1);
+	assert.match(out.stderr, /path of the Reduck API/);
+	assert.equal(calls().length, 0);
 });
 
 test("a GET prints the JSON response, with the credential and the API version", async () => {
