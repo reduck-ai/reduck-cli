@@ -42,7 +42,7 @@
     "smoke:cli": "tsx scripts/smoke_cli.ts"
   },
   "dependencies": {
-    "@reduck-ai/sdk": "^4.0.0",
+    "@reduck-ai/sdk": "^5.0.0",
     "commander": "15.1.0",
     "semver": "7.8.6",
     "yaml": "2.9.1"

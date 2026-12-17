@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@reduck-ai/sdk':
-        specifier: ^4.0.0
-        version: 4.0.0
+        specifier: ^5.0.0
+        version: 5.0.0
       commander:
         specifier: 15.1.0
         version: 15.1.0
@@ -216,8 +216,8 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@reduck-ai/sdk@4.0.0':
-    resolution: {integrity: sha512-KP2BGsCIJEB78Dbt9CkzcNohwES4v+1R7NRRJaARu6r/wkUqJbFgHozDniCiXlmAgme+ij+MWzNGSF423hIozw==}
+  '@reduck-ai/sdk@5.0.0':
+    resolution: {integrity: sha512-dmtj2bKpEYf55IJg9vta2gOvHxDNQC7eChTn/baXbRotehi38eIsGliqEHgJEP1HJpCNMiCrx2eG6DpsXslwbA==}
     engines: {node: '>=22'}
 
   '@rollup/plugin-alias@6.0.1':
@@ -729,7 +729,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@reduck-ai/sdk@4.0.0': {}
+  '@reduck-ai/sdk@5.0.0': {}
 
   '@rollup/plugin-alias@6.0.1(rollup@4.68.8)':
     optionalDependencies:
