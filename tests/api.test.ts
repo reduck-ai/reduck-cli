@@ -203,6 +203,20 @@ test("an HTTP error goes to stderr with its status, and exits 1", async () => {
 	assert.equal(out.stderr, "error: Run not found. (HTTP 404 on GET /api/runs/nope)\n");
 });
 
+test("a refused field is named in the error", async () => {
+	routes["GET /api/runs"] = {
+		status: 400,
+		body: { error: "Invalid request", variables: { status: ["Invalid option"] } }
+	};
+	const out = await reduck("api", "runs", "status=failed");
+
+	assert.equal(out.code, 1);
+	assert.equal(
+		out.stderr,
+		"error: Invalid request (status: Invalid option) (HTTP 400 on GET /api/runs?status=failed)\n"
+	);
+});
+
 test("a redirect to another host is followed without the credential", async () => {
 	routes["GET /api/runs/r1/trace"] = {
 		status: 302,

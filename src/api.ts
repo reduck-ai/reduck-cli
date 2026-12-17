@@ -4,6 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
+import { extractDetail } from "./scripts.js";
 
 export type ApiDeps = {
 	appTarget: () => string;
@@ -142,13 +143,11 @@ export function apiUrl(base: string, path: string): URL {
 
 function errorMessage(text: string): string {
 	try {
-		const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
-		const message = parsed.error ?? parsed.message;
-		if (typeof message === "string") return message;
+		return extractDetail(JSON.parse(text));
 	} catch {
 		// not the JSON envelope: the text itself is the message
+		return text.slice(0, 300);
 	}
-	return text.slice(0, 300);
 }
 
 /**
