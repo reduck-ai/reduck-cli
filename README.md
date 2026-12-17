@@ -232,7 +232,7 @@ The fields of a GET or a DELETE go into the query. The fields of another
 method make a JSON object body. The response body goes to stdout, as
 indented JSON when it is JSON. On an HTTP error, the command writes the
 error to stderr and exits with code 1. The requests use the API version of
-this CLI. To use another version, add -H "Reduck-Version: <date>".
+this CLI. To use another API version, add -H "Reduck-Version: <date>".
 
 Examples:
   $ npx @reduck-ai/cli@latest api                     # list the routes

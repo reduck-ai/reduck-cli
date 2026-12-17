@@ -203,6 +203,15 @@ test("an HTTP error goes to stderr with its status, and exits 1", async () => {
 	assert.equal(out.stderr, "error: Run not found. (HTTP 404 on GET /api/runs/nope)\n");
 });
 
+test("a 401 says how to sign in", async () => {
+	routes["GET /api/me"] = { status: 401, body: { code: "unauthenticated", error: "invalid_token" } };
+	const out = await reduck("api", "me");
+
+	assert.equal(out.code, 1);
+	assert.match(out.stderr, /^error: not authenticated: run `npx @reduck-ai\/cli@latest login`/);
+	assert.match(out.stderr, /\(HTTP 401 on GET \/api\/me\)\n$/);
+});
+
 test("a refused field is named in the error", async () => {
 	routes["GET /api/runs"] = {
 		status: 400,

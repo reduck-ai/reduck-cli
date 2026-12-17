@@ -25,7 +25,7 @@ const OFFICIAL_HANDLE = "reduck";
 // One page of `list`, the same size as the MCP's.
 export const LIST_PAGE_SIZE = 30;
 
-const LOGIN_HINT =
+export const LOGIN_HINT =
 	"not authenticated: run `npx @reduck-ai/cli@latest login`, or set REDUCK_API_KEY";
 
 /** The app's sentence, with the reason of each field it refused. An answer that is not the app's

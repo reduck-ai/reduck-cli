@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
-import { extractDetail } from "./scripts.js";
+import { extractDetail, LOGIN_HINT } from "./scripts.js";
 
 export type ApiDeps = {
 	appTarget: () => string;
@@ -226,9 +226,9 @@ export function registerApiCommand(program: Command, deps: ApiDeps): void {
 				const url = apiUrl(deps.appTarget(), req.path);
 				const res = await send(url, req, await deps.headers());
 				if (!res.ok) {
-					console.error(
-						`error: ${errorMessage(await res.text())} (HTTP ${res.status} on ${req.method} ${req.path})`
-					);
+					const message =
+						res.status === 401 ? LOGIN_HINT : errorMessage(await res.text());
+					console.error(`error: ${message} (HTTP ${res.status} on ${req.method} ${req.path})`);
 					process.exitCode = 1;
 					return;
 				}
@@ -242,7 +242,7 @@ The fields of a GET or a DELETE go into the query. The fields of another
 method make a JSON object body. The response body goes to stdout, as
 indented JSON when it is JSON. On an HTTP error, the command writes the
 error to stderr and exits with code 1. The requests use the API version of
-this CLI. To use another version, add -H "Reduck-Version: <date>".
+this CLI. To use another API version, add -H "Reduck-Version: <date>".
 
 Examples:
   $ npx @reduck-ai/cli@latest api                     # list the routes

@@ -863,16 +863,18 @@ async function runCmd(opts: RunOpts): Promise<void> {
 // `run` goes to the app's run routes, through @reduck-ai/sdk. A file input is uploaded to the
 // app first (POST /api/runs/files, then a PUT of its bytes), and the run names it by its id.
 
+/** The credential and the headers of every request of the CLI to the app. */
+async function appHeaders(): Promise<Record<string, string>> {
+	return {
+		...(await resourceAuth(appTarget())),
+		...extraHeaders(),
+		// The app labels the runs it starts by this prefix as the CLI's.
+		"User-Agent": `reduck-cli/${VERSION}`
+	};
+}
+
 async function appClient() {
-	return createReduckClient({
-		baseUrl: appTarget(),
-		headers: {
-			...(await resourceAuth(appTarget())),
-			...extraHeaders(),
-			// The app labels the runs it starts by this prefix as the CLI's.
-			"User-Agent": `reduck-cli/${VERSION}`
-		}
-	});
+	return createReduckClient({ baseUrl: appTarget(), headers: await appHeaders() });
 }
 
 type AppClient = Awaited<ReturnType<typeof appClient>>;
@@ -1293,9 +1295,7 @@ registerApiCommand(program, {
 	appTarget,
 	headers: async () => ({
 		...(API_VERSION && { "Reduck-Version": API_VERSION }),
-		...(await resourceAuth(appTarget())),
-		...extraHeaders(),
-		"User-Agent": `reduck-cli/${VERSION}`
+		...(await appHeaders())
 	}),
 	publicHeaders: () => ({ ...extraHeaders(), "User-Agent": `reduck-cli/${VERSION}` })
 });
