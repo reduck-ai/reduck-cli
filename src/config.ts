@@ -68,7 +68,8 @@ export function writeConfig(config: Config): void {
 	renameSync(tmp, CONFIG_FILE);
 }
 
-export const readAuth = (mcpUrl: string): Auth => readConfig().servers?.[new URL(mcpUrl).origin] ?? {};
+export const readAuth = (mcpUrl: string): Auth =>
+	readConfig().servers?.[new URL(mcpUrl).origin] ?? {};
 
 export function writeAuth(mcpUrl: string, auth: Auth): void {
 	const config = readConfig();

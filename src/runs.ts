@@ -102,7 +102,9 @@ export function refusalText(
 	const missing = said.script;
 	const unnamed =
 		missing !== undefined &&
-		steps.some((s) => s.handle === undefined && s.host === missing.host && s.slug === missing.slug);
+		steps.some(
+			(s) => s.handle === undefined && s.host === missing.host && s.slug === missing.slug
+		);
 	return `${extractDetail(said)}${
 		unnamed ? `. If it is an official script, run reduck/${missing.host}/${missing.slug}` : ""
 	}`;

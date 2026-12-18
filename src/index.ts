@@ -170,7 +170,8 @@ async function runCmd(opts: RunOpts): Promise<void> {
 			"--sequential needs at least two --script (there is nothing to order)"
 		);
 	// Before any upload, so a wrong path costs no request.
-	for (const step of steps) for (const name of Object.keys(step.files)) assertReadable(step, name);
+	for (const step of steps)
+		for (const name of Object.keys(step.files)) assertReadable(step, name);
 
 	await appClient(); // fail fast on missing auth
 
@@ -241,8 +242,7 @@ async function uploadRunFile(client: AppClient, step: RunStep, name: string): Pr
 }
 
 type Started =
-	| { run: RunRow; pollMs: number }
-	| { batchId: string; runs: RunRow[]; pollMs: number };
+	{ run: RunRow; pollMs: number } | { batchId: string; runs: RunRow[]; pollMs: number };
 
 async function startRuns(
 	client: AppClient,
@@ -307,7 +307,9 @@ async function readBatch(batchId: string): Promise<RunRow[]> {
 		query: { batch_id: batchId, page_size: 100 }
 	});
 	if (!data)
-		throw new Error(`${refusalText(error, response?.status, appHost())} (batch_id: ${batchId})`);
+		throw new Error(
+			`${refusalText(error, response?.status, appHost())} (batch_id: ${batchId})`
+		);
 	return inScriptOrder(data.data);
 }
 

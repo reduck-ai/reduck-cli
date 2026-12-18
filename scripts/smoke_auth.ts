@@ -116,7 +116,12 @@ try {
 			servers: { [PROD]: auth("prod", PROD), [OTHER]: auth("other", OTHER) },
 			last_checked_at: 0
 		});
-		await Promise.all([cli(["api", "me"]), cli(["api", "me"]), cli(["api", "me"]), cli(["api", "me"])]);
+		await Promise.all([
+			cli(["api", "me"]),
+			cli(["api", "me"]),
+			cli(["api", "me"]),
+			cli(["api", "me"])
+		]);
 		expect(`round ${round}: both slots survive`, Object.keys(slots()).length === 2);
 	}
 	expect("no orphan .tmp", !existsSync(`${CONFIG}.tmp`));
@@ -190,10 +195,7 @@ try {
 	);
 	seed({});
 	const noAuth = await cli(["api", "scripts"]);
-	expect(
-		"unauthed api fails clean",
-		noAuth.code !== 0 && /not authenticated/i.test(noAuth.out)
-	);
+	expect("unauthed api fails clean", noAuth.code !== 0 && /not authenticated/i.test(noAuth.out));
 	const noScript = await cli(["run"]);
 	expect(
 		"run without --script rejected",

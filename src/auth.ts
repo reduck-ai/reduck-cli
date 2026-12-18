@@ -53,7 +53,10 @@ function requireSecureEndpoint(value: unknown, name: string): string {
 // MCP: probe the endpoint unauthenticated and use the resource_metadata URL from the
 // WWW-Authenticate challenge when present; otherwise fall back to the RFC 9728 well-known URL.
 const redact = (url: string, secrets: string[]): string =>
-	secrets.reduce((u, v) => (v ? u.replaceAll(encodeURIComponent(v), "***").replaceAll(v, "***") : u), url);
+	secrets.reduce(
+		(u, v) => (v ? u.replaceAll(encodeURIComponent(v), "***").replaceAll(v, "***") : u),
+		url
+	);
 
 async function resourceMetadataUrl(mcpUrl: string, signal?: AbortSignal): Promise<string> {
 	try {

@@ -22,7 +22,10 @@ async function resolveRuntime(): Promise<string> {
 	if (given) return given;
 	const dir = join(import.meta.dirname, ".runtime");
 	if (!existsSync(join(dir, "manifest.json"))) {
-		const host = (process.env.REDUCK_FLOCK_URL?.trim() || "https://flock.reduck.ai").replace(/\/+$/, "");
+		const host = (process.env.REDUCK_FLOCK_URL?.trim() || "https://flock.reduck.ai").replace(
+			/\/+$/,
+			""
+		);
 		await download(host, dir);
 	}
 	return dir;

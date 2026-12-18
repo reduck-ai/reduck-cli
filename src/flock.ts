@@ -2520,9 +2520,7 @@ different questions:
 				"/prompts"
 			);
 			if (!prompts.length) {
-				console.error(
-					"No wordings yet."
-				);
+				console.error("No wordings yet.");
 				return;
 			}
 			for (const p of prompts)
