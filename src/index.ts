@@ -3,7 +3,7 @@
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { existsSync, openAsBlob, statSync } from "node:fs";
-import { Command } from "commander";
+import { Command } from "@commander-js/extra-typings";
 import {
 	API_VERSION,
 	createReduckClient,
@@ -82,13 +82,7 @@ function reportVerdict(
 
 // ── run ───────────────────────────────────────────────────────────────────
 
-interface RunOpts {
-	script?: string[];
-	sequential?: boolean;
-	out?: string;
-	device?: string;
-	versionId?: string;
-}
+type RunOpts = ReturnType<typeof runCommand.opts>;
 
 // A script address: [<handle>/]<host>/<slug>. Bare host/slug is
 // your own script; a handle prefix addresses that owner's public script — "@user"
@@ -416,7 +410,7 @@ program
 	.command("skill")
 	.argument("[name]", "Doc name from the overview index; omit for the overview.")
 	.description("Print Reduck skill docs to stdout. Public: you do not need to sign in.")
-	.action(async (name?: string) => {
+	.action(async (name) => {
 		const res = await fetch(
 			new URL(`/skill${name ? `/${encodeURIComponent(name)}` : ""}`, mcpTarget())
 		);
@@ -442,7 +436,7 @@ Examples:
   $ npx @reduck-ai/cli@latest skill authoring_scripts`
 	);
 
-program
+const runCommand = program
 	.command("run")
 	.description(
 		"Run one or more saved scripts on your browser, through the paired extension. Repeat --script to run several at once, each on its own browser."
@@ -468,11 +462,11 @@ program
 	.option(
 		"--version-id <id>",
 		"Run a specific version instead of the current one (id from `reduck api scripts/<handle>/<host>/<slug>/versions`). Only for single-script runs."
-	)
-	.action(runCmd)
-	.addHelpText(
-		"after",
-		`
+	);
+
+runCommand.action(runCmd).addHelpText(
+	"after",
+	`
 Runs on your browser through the paired extension, or pass --device <id>
 to choose a device. Prints the script's result as JSON on stdout (pipe it
 to jq). Find a script with \`reduck api scripts q=<words>\`, and the inputs it
@@ -494,7 +488,7 @@ Examples:
   $ npx @reduck-ai/cli@latest run --script site.com/a --script site.com/b   # both at once, a browser each
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
   $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title`
-	);
+);
 
 registerApiCommand(program, {
 	appTarget,

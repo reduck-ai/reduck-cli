@@ -3,7 +3,7 @@
 // spec the app serves, with no release of the CLI when a route is added.
 
 import { readFileSync } from "node:fs";
-import type { Command } from "commander";
+import type { Command } from "@commander-js/extra-typings";
 import { extractDetail, LOGIN_HINT } from "./errors.js";
 
 export type ApiDeps = {
@@ -207,36 +207,28 @@ export function registerApiCommand(program: Command, deps: ApiDeps): void {
 			(val: string, prev: string[] | undefined) => [...(prev ?? []), val]
 		)
 		.description("Call a route of the REST API as your account and print the response.")
-		.action(
-			async (
-				path: string | undefined,
-				fields: string[],
-				opts: { method?: string; input?: string; header?: string[] }
-			) => {
-				if (path === undefined) {
-					const res = await fetch(new URL("/api/openapi.json", deps.appTarget()), {
-						headers: deps.publicHeaders()
-					});
-					if (!res.ok)
-						throw new Error(`cannot read the list of routes (HTTP ${res.status})`);
-					console.log(operationsText((await res.json()) as Spec));
-					return;
-				}
-				const req = buildRequest(path, fields, opts, readInput);
-				const url = apiUrl(deps.appTarget(), req.path);
-				const res = await send(url, req, await deps.headers());
-				if (!res.ok) {
-					const message =
-						res.status === 401 ? LOGIN_HINT : errorMessage(await res.text());
-					console.error(
-						`error: ${message} (HTTP ${res.status} on ${req.method} ${req.path})`
-					);
-					process.exitCode = 1;
-					return;
-				}
-				await print(res);
+		.action(async (path, fields, opts) => {
+			if (path === undefined) {
+				const res = await fetch(new URL("/api/openapi.json", deps.appTarget()), {
+					headers: deps.publicHeaders()
+				});
+				if (!res.ok) throw new Error(`cannot read the list of routes (HTTP ${res.status})`);
+				console.log(operationsText((await res.json()) as Spec));
+				return;
 			}
-		)
+			const req = buildRequest(path, fields, opts, readInput);
+			const url = apiUrl(deps.appTarget(), req.path);
+			const res = await send(url, req, await deps.headers());
+			if (!res.ok) {
+				const message = res.status === 401 ? LOGIN_HINT : errorMessage(await res.text());
+				console.error(
+					`error: ${message} (HTTP ${res.status} on ${req.method} ${req.path})`
+				);
+				process.exitCode = 1;
+				return;
+			}
+			await print(res);
+		})
 		.addHelpText(
 			"after",
 			`
