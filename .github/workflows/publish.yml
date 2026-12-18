@@ -31,7 +31,7 @@ jobs:
             issues: write
         outputs:
             release_created: ${{ steps.release.outputs.release_created }}
-            tag_name: ${{ steps.release.outputs.tag_name }}
+            sha: ${{ steps.release.outputs.sha }}
         steps:
             - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
               id: release
@@ -52,7 +52,8 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ needs.release-please.outputs.tag_name }}
+                  # The release's commit, not its tag: a tag can be moved after release-please made it.
+                  ref: ${{ needs.release-please.outputs.sha }}
                   persist-credentials: false
             # npm trusted publishing needs npm >= 11.5.1, which Node 22 does not ship. No registry-url:
             # it writes an _authToken line npm would use instead of OIDC.
