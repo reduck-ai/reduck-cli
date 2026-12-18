@@ -82,7 +82,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Command } from "commander";
+import type { Command, OptionValues } from "@commander-js/extra-typings";
 import { openBrowser } from "./open.js";
 import {
 	createReduckClient,
@@ -1810,7 +1810,7 @@ Examples:
   $ REDUCK_FLOCK_URL=https://flock.example.com npx @reduck-ai/cli@latest flock deploy ./my-app`
 		);
 
-	const target = (cmd: Command): Command =>
+	const target = <Args extends unknown[], Opts extends OptionValues>(cmd: Command<Args, Opts>) =>
 		cmd
 			.option(
 				"--app <uuid>",
