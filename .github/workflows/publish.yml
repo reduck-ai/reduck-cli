@@ -2,7 +2,11 @@
 # the next version, computed from the conventional commits since the last release (`fix:` a
 # patch, `feat:` a minor, `feat!:` or `BREAKING CHANGE` a major), and its changelog. Merging that
 # pull request releases: release-please tags `v<version>` and creates the GitHub release, then the
-# package is published to npm.
+# package is staged on npm, where a maintainer approves it with 2FA before anyone can install it.
+#
+# Staged, not published directly: a version a maintainer approved is the strongest proof of origin
+# pnpm knows (`trustPolicy: no-downgrade`), and the 3.x releases carried it. A version published
+# without it reads as a downgrade, which pnpm refuses to install where that policy is on.
 #
 # npm trusts this workflow by its file name (Trusted Publishing, OIDC; no NPM_TOKEN): renaming
 # publish.yml stops publishing until the package's Trusted Publisher on npmjs.com is updated.
@@ -50,6 +54,8 @@ jobs:
         environment: npm
         permissions:
             contents: read
+            # The comment that tells the release pull request how to approve the staged version.
+            pull-requests: write
             # The OIDC token npm exchanges for publishing, and that signs the provenance of each version.
             id-token: write
         steps:
@@ -68,9 +74,36 @@ jobs:
               with:
                   install: false
                   node-version-file: false
+            # `npm stage` needs npm >= 11.15.0.
             - run: npm install -g npm@11.15.0
             - run: pnpm install --frozen-lockfile
             # What CI checks on a pull request but the formatting: the release commit holds the
             # files release-please writes, which the release pull request ran no CI on.
             - run: pnpm exec tsc --noEmit && pnpm build && pnpm test && pnpm smoke:auth
-            - run: npm publish --access public --provenance
+            - name: Stage on npm
+              id: stage
+              run: |
+                  set -euo pipefail
+                  npm stage publish --access public --provenance 2>&1 | tee stage.log
+                  id=$(grep -oE 'staged with id [0-9a-f-]+' stage.log | awk '{print $4}')
+                  test -n "$id"
+                  echo "id=$id" >> "$GITHUB_OUTPUT"
+                  echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+            # The maintainer who merged the release pull request is told there what approves it.
+            - name: Comment the approval on the release pull request
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SHA: ${{ needs.release-please.outputs.sha }}
+                  STAGE_ID: ${{ steps.stage.outputs.id }}
+                  VERSION: ${{ steps.stage.outputs.version }}
+              run: |
+                  set -euo pipefail
+                  pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number')
+                  gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body "$(printf '%s\n' \
+                    "\`$VERSION\` is staged on npm. Nobody can install it until a maintainer approves it, with 2FA:" \
+                    '' \
+                    '```sh' \
+                    "npm stage approve $STAGE_ID" \
+                    '```' \
+                    '' \
+                    'Or on https://www.npmjs.com/package/@reduck-ai/cli.')"
