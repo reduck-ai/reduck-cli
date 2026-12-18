@@ -59,11 +59,15 @@ The run uses your paired extension, so one must be paired to your account. Set
 
 ## Releases
 
-Each merge into `main` that changes the package runs **Publish**, which
-publishes a patch of the version that npm holds. For a minor or a major
-version, run **Publish** by hand and choose the increment. The version is not
-committed: npm and the tag `v<version>` hold it.
+release-please keeps one pull request open, **chore: release x.y.z**: the next
+version, computed from the commits merged into `main` since the last release
+(`fix:` a patch, `feat:` a minor, `feat!:` or `BREAKING CHANGE` a major), and
+its changelog. Merging it releases: release-please tags `v<version>` and
+creates the GitHub release, then **Publish** publishes the package to npm, with
+provenance. Nothing else publishes.
 
-**Publish** stages the version on npm: it cannot be installed until a
-maintainer approves it, on npmjs.com or with `npm stage approve <id>`
-(`npm stage list` shows the waiting ones). The approval asks for 2FA.
+GitHub runs no workflow on a pull request that its own token opened, so the
+release pull request has no CI. It changes only the version and `CHANGELOG.md`,
+and **Publish** builds and tests the release commit before it publishes. If
+GitHub cancels the run of a merged release pull request behind a newer one,
+run **Publish** by hand: it releases what is merged and untagged.
