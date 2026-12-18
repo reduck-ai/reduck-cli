@@ -63,11 +63,18 @@ release-please keeps one pull request open, **chore: release x.y.z**: the next
 version, computed from the commits merged into `main` since the last release
 (`fix:` a patch, `feat:` a minor, `feat!:` or `BREAKING CHANGE` a major), and
 its changelog. Merging it releases: release-please tags `v<version>` and
-creates the GitHub release, then **Publish** publishes the package to npm, with
-provenance. Nothing else publishes.
+creates the GitHub release, then **Publish** stages the package on npm, with
+provenance.
+
+A staged version cannot be installed until a maintainer approves it, on
+npmjs.com or with `npm stage approve <id>`: **Publish** comments the release
+pull request with that command, and writes it in the summary of its run
+(`npm stage list` also shows the waiting ones).
+The approval asks for 2FA. A version published without it would read as
+a trust downgrade to pnpm's `trustPolicy: no-downgrade`, which refuses it.
 
 GitHub runs no workflow on a pull request that its own token opened, so the
 release pull request has no CI. It changes only the version and `CHANGELOG.md`,
-and **Publish** builds and tests the release commit before it publishes. If
+and **Publish** builds and tests the release commit before it stages it. If
 GitHub cancels the run of a merged release pull request behind a newer one,
 run **Publish** by hand: it releases what is merged and untagged.
