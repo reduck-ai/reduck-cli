@@ -1,6 +1,6 @@
 {
 	"name": "@reduck-ai/cli",
-	"version": "4.0.1",
+	"version": "4.0.2",
 	"description": "CLI for Reduck: run scripts against your browser.",
 	"license": "MIT",
 	"author": "Reduck AI <contact@reduck.ai> (https://reduck.ai)",

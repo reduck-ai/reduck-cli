@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.2](https://github.com/reduck-ai/reduck-cli/compare/v4.0.1...v4.0.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* a command with no login stops with an error, not process.exit, the bin path is the one npm keeps, and refactors appear in the changelog ([#14](https://github.com/reduck-ai/reduck-cli/issues/14)) ([2d1042c](https://github.com/reduck-ai/reduck-cli/commit/2d1042ce379b23ea4e79592a7771148731a0fabe))
+
 ## [4.0.1](https://github.com/reduck-ai/reduck-cli/compare/v4.0.0...v4.0.1) (2026-12-18)
 
 
