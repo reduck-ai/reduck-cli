@@ -212,7 +212,8 @@ try {
 	);
 	// A whole OAuth server on one port, as the MCP, the authorization server and the app: the
 	// refresh runs every step of the library against it.
-	let tokenRequest: { authorization?: string; gateway?: string; body: string } | undefined;
+	let tokenRequest:
+		{ authorization?: string; gateway?: string; origin?: string; body: string } | undefined;
 	const oauth = createServer((req, res) => {
 		const base = `http://127.0.0.1:${(oauth.address() as { port: number }).port}`;
 		const json = (status: number, body: unknown) => {
@@ -241,6 +242,7 @@ try {
 				tokenRequest = {
 					authorization: req.headers.authorization,
 					gateway: req.headers["x-gateway"] as string | undefined,
+					origin: req.headers.origin,
 					body
 				};
 				return json(200, {
@@ -280,6 +282,8 @@ try {
 		"the refresh carries the gateway headers",
 		tokenRequest?.authorization === "Basic Z2F0ZXdheQ==" && tokenRequest.gateway === "1"
 	);
+	// Better Auth refuses a POST without the Origin of its own site.
+	expect("the refresh carries the token endpoint's Origin", tokenRequest?.origin === oauthUrl);
 	expect(
 		"the refresh names the resource and the refresh token",
 		new URLSearchParams(tokenRequest?.body).get("resource") === oauthUrl &&
