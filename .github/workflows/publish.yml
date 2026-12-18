@@ -52,10 +52,11 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 15
         environment: npm
+        outputs:
+            stage_id: ${{ steps.stage.outputs.id }}
+            version: ${{ steps.stage.outputs.version }}
         permissions:
             contents: read
-            # The comment that tells the release pull request how to approve the staged version.
-            pull-requests: write
             # The OIDC token npm exchanges for publishing, and that signs the provenance of each version.
             id-token: write
         steps:
@@ -85,20 +86,34 @@ jobs:
               run: |
                   set -euo pipefail
                   npm stage publish --access public --provenance 2>&1 | tee stage.log
-                  id=$(grep -oE 'staged with id [0-9a-f-]+' stage.log | awk '{print $4}')
-                  test -n "$id"
+                  id=$(grep -oE 'staged with id [0-9a-f-]+' stage.log | awk '{print $4}' || true)
+                  test -n "$id" || { echo "::error::npm stage publish printed no stage id"; exit 1; }
+                  version=$(jq -r .version package.json)
                   echo "id=$id" >> "$GITHUB_OUTPUT"
-                  echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
-            # The maintainer who merged the release pull request is told there what approves it.
-            - name: Comment the approval on the release pull request
-              env:
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+                  echo "\`$version\` is staged on npm. Approve it with 2FA: \`npm stage approve $id\`" >> "$GITHUB_STEP_SUMMARY"
+
+    # Apart from the job above, which runs the dependencies' code with the OIDC token: this one only
+    # comments. The maintainer who merged the release pull request is told there what approves it.
+    comment:
+        needs: [release-please, publish]
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            pull-requests: write
+        steps:
+            - env:
                   GH_TOKEN: ${{ github.token }}
                   SHA: ${{ needs.release-please.outputs.sha }}
-                  STAGE_ID: ${{ steps.stage.outputs.id }}
-                  VERSION: ${{ steps.stage.outputs.version }}
+                  STAGE_ID: ${{ needs.publish.outputs.stage_id }}
+                  VERSION: ${{ needs.publish.outputs.version }}
               run: |
                   set -euo pipefail
-                  pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number')
+                  pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number // empty')
+                  if [ -z "$pr" ]; then
+                    echo "::warning::no pull request found for $SHA: approve with npm stage approve $STAGE_ID"
+                    exit 0
+                  fi
                   gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body "$(printf '%s\n' \
                     "\`$VERSION\` is staged on npm. Nobody can install it until a maintainer approves it, with 2FA:" \
                     '' \

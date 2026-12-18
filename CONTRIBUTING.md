@@ -68,7 +68,8 @@ provenance.
 
 A staged version cannot be installed until a maintainer approves it, on
 npmjs.com or with `npm stage approve <id>`: **Publish** comments the release
-pull request with that command (`npm stage list` also shows the waiting ones).
+pull request with that command, and writes it in the summary of its run
+(`npm stage list` also shows the waiting ones).
 The approval asks for 2FA. A version published without it would read as
 a trust downgrade to pnpm's `trustPolicy: no-downgrade`, which refuses it.
 
