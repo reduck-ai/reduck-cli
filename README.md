@@ -33,7 +33,7 @@ Reduck CLI is a command-line tool that connects your browser to [Reduck](https:/
 
 ## Authentication
 
-`npx @reduck-ai/cli@latest login` runs an OAuth2 PKCE flow against the authorization server the MCP advertises, requesting tokens for the MCP and for the Reduck API, which the commands call. Credentials are stored in `~/.config/reduck/config.json` (mode `0600`) and refreshed automatically; `logout` clears them.
+`npx @reduck-ai/cli@latest login` runs an OAuth2 PKCE flow against the authorization server the MCP advertises, requesting tokens for the MCP and for the REST API, which the commands call. Credentials are stored in `~/.config/reduck/config.json` (mode `0600`) and refreshed automatically; `logout` clears them.
 
 You can also authenticate with an API key by setting `REDUCK_API_KEY`.
 
@@ -65,8 +65,8 @@ Commands:
                                     browser, through the paired extension.
                                     Repeat --script to run several at once, each
                                     on its own browser.
-  api [options] [path] [fields...]  Call a route of the Reduck API as your
-                                    account and print the response.
+  api [options] [path] [fields...]  Call a route of the REST API as your account
+                                    and print the response.
   help [command]                    display help for command
 
 Some commands are experimental and hidden from this list. Set REDUCK_EXPERIMENTAL=1 to show them.
@@ -145,7 +145,7 @@ Examples:
 ```text
 Usage: npx @reduck-ai/cli@latest api [options] [path] [fields...]
 
-Call a route of the Reduck API as your account and print the response.
+Call a route of the REST API as your account and print the response.
 
 Arguments:
   path                   The route, such as /api/me or runs/<id>/logs. Omit it
