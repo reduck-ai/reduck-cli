@@ -35,9 +35,9 @@ change to a command's help, run `pnpm readme`.
 
 ## Live smokes
 
-`smoke:auth` is offline: it uses a temporary config file and never touches
-yours. `smoke:cli` calls the real Reduck API with your own account, so build and sign
-in first:
+`smoke:auth` uses a temporary config file and stub servers, and never touches
+yours; CI runs it after the build. `smoke:cli` calls the real REST API with your
+own account, so build and sign in first:
 
 ```bash
 pnpm build

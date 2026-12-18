@@ -55,10 +55,9 @@ Options:
   -h, --help                        display help for command
 
 Commands:
-  login                             Authenticate against the Reduck MCP (OAuth2
-                                    PKCE).
-  logout                            Revoke and remove saved credentials for the
-                                    active MCP target.
+  login                             Sign in to Reduck in your browser.
+  logout                            Sign out: revoke the saved credentials and
+                                    remove them.
   skill [name]                      Print Reduck skill docs to stdout. Public:
                                     you do not need to sign in.
   run [options]                     Run one or more saved scripts on your

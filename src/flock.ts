@@ -95,11 +95,11 @@ import {
 	startAppImageRelease
 } from "@reduck-ai/sdk";
 import { extraHeaders } from "./extra.js";
+import { appTarget } from "./targets.js";
 import { extractDetail } from "./errors.js";
 import { experimental } from "./experimental.js";
 
 const DEFAULT_FLOCK_URL = "https://flock.reduck.ai";
-const DEFAULT_APP_URL = "https://reduck.ai";
 
 // The client runtime (`import … from "flock"`) is fetched from the SERVER being
 // deployed to, not shipped in this package: it is the page's half of that server's
@@ -273,13 +273,6 @@ interface CronRow {
 
 const flockTarget = (override?: string): string =>
 	(override ?? process.env.REDUCK_FLOCK_URL ?? DEFAULT_FLOCK_URL).replace(/\/+$/, "");
-
-// The Reduck app, which owns the apps themselves: creating one, renaming it, its releases,
-// its secrets, who may open it. Exported because index.ts needs the same value to name it as
-// the RFC 8707 resource when it mints a token — one issued for the MCP is not one this
-// accepts.
-export const appTarget = (): string =>
-	(process.env.REDUCK_APP_URL ?? DEFAULT_APP_URL).replace(/\/+$/, "");
 
 // ── the control API ─────────────────────────────────────────────────────────
 
