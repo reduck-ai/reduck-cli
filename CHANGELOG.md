@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.1](https://github.com/reduck-ai/reduck-cli/compare/v4.0.0...v4.0.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* releases are staged on npm again, so a maintainer approves each version with 2FA, and the release pull request is told the command that approves it ([#12](https://github.com/reduck-ai/reduck-cli/issues/12)) ([bf8d897](https://github.com/reduck-ai/reduck-cli/commit/bf8d8973d586b1ac6ebcdc5b10896ec49cce917f))
+
 ## [4.0.0](https://github.com/reduck-ai/reduck-cli/compare/v3.0.1...v4.0.0) (2026-12-18)
 
 
