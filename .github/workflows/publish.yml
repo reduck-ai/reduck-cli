@@ -12,6 +12,9 @@ name: Publish
 on:
     push:
         branches: [main]
+    # A run that GitHub cancels behind a newer one leaves a merged release pull request untagged;
+    # running this by hand releases it.
+    workflow_dispatch:
 
 concurrency:
     group: publish
@@ -67,5 +70,7 @@ jobs:
                   node-version-file: false
             - run: npm install -g npm@11.15.0
             - run: pnpm install --frozen-lockfile
-            - run: pnpm check && pnpm build && pnpm test
+            # What CI checks on a pull request but the formatting: the release commit holds the
+            # files release-please writes, which the release pull request ran no CI on.
+            - run: pnpm exec tsc --noEmit && pnpm build && pnpm test && pnpm smoke:auth
             - run: npm publish --access public --provenance

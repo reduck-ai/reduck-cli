@@ -67,4 +67,7 @@ creates the GitHub release, then **Publish** publishes the package to npm, with
 provenance. Nothing else publishes.
 
 GitHub runs no workflow on a pull request that its own token opened, so the
-release pull request has no CI. It changes only the version and `CHANGELOG.md`.
+release pull request has no CI. It changes only the version and `CHANGELOG.md`,
+and **Publish** builds and tests the release commit before it publishes. If
+GitHub cancels the run of a merged release pull request behind a newer one,
+run **Publish** by hand: it releases what is merged and untagged.

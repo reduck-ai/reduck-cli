@@ -1,3 +1,6 @@
 dist/
 tests/.runtime/
 pnpm-lock.yaml
+# Written by release-please, in its own format.
+CHANGELOG.md
+.release-please-manifest.json
