@@ -44,7 +44,7 @@ pnpm build
 node dist/index.js login
 ```
 
-`smoke:cli` runs `whoami`, `list` and `run` through the built binary. It needs
+`smoke:cli` runs `api me`, `api scripts` and `run` through the built binary. It needs
 a script that your account can list and run, given as `PROBE`. Pick a script
 with a stable output and give a part of that output as `EXPECT`:
 

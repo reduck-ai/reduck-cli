@@ -17,9 +17,6 @@ importers:
       semver:
         specifier: 7.8.6
         version: 7.8.6
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
     devDependencies:
       '@tsconfig/node22':
         specifier: 22.0.7

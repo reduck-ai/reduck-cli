@@ -85,8 +85,8 @@ try {
 		expires_at: 1,
 		x_unknown: 7
 	});
-	const flat = await cli(["whoami"]);
-	expect("flat file → 'Not authenticated'", flat.out.includes("Not authenticated"));
+	const flat = await cli(["api", "me"]);
+	expect("flat file → 'Not authenticated'", /not authenticated/i.test(flat.out));
 
 	console.log(
 		"2. GIVEN that flat config  WHEN the first write lands  THEN dead flat keys are evicted, keys it doesn't own survive"
@@ -116,7 +116,7 @@ try {
 			servers: { [PROD]: auth("prod", PROD), [OTHER]: auth("other", OTHER) },
 			last_checked_at: 0
 		});
-		await Promise.all([cli(["whoami"]), cli(["whoami"]), cli(["whoami"]), cli(["whoami"])]);
+		await Promise.all([cli(["api", "me"]), cli(["api", "me"]), cli(["api", "me"]), cli(["api", "me"])]);
 		expect(`round ${round}: both slots survive`, Object.keys(slots()).length === 2);
 	}
 	expect("no orphan .tmp", !existsSync(`${CONFIG}.tmp`));
@@ -145,7 +145,7 @@ try {
 			}
 		}
 	});
-	await cli(["whoami"], { REDUCK_MCP_URL: stubUrl });
+	await cli(["api", "me"], { REDUCK_MCP_URL: stubUrl });
 	stub.close();
 	expect("refresh fired before any MCP call", refreshedBeforeCalling(hits));
 
@@ -178,7 +178,7 @@ try {
 			}
 		}
 	});
-	await cli(["whoami"], { REDUCK_MCP_URL: stub2Url });
+	await cli(["api", "me"], { REDUCK_MCP_URL: stub2Url });
 	stub2.close();
 	expect(
 		"another resource's token is not reused for this one",
@@ -189,10 +189,10 @@ try {
 		"7. GIVEN no login or garbage input  WHEN a command runs  THEN one clean error line, nonzero exit, no stack trace"
 	);
 	seed({});
-	const noAuth = await cli(["list"]);
+	const noAuth = await cli(["api", "scripts"]);
 	expect(
-		"unauthed list fails clean",
-		noAuth.code !== 0 && noAuth.out.includes("Not authenticated")
+		"unauthed api fails clean",
+		noAuth.code !== 0 && /not authenticated/i.test(noAuth.out)
 	);
 	const noScript = await cli(["run"]);
 	expect(

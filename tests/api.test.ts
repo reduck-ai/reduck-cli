@@ -140,12 +140,12 @@ test("a URL is refused: the credential goes to the Reduck server only", () => {
 });
 
 test("a path that resolves to another host is refused", async () => {
-	assert.throws(() => apiUrl("https://reduck.ai", "//evil.example/api/me"), /path of the Reduck API/);
-	assert.throws(() => apiUrl("https://reduck.ai", "/\\evil.example/api/me"), /path of the Reduck API/);
+	assert.throws(() => apiUrl("https://reduck.ai", "//evil.example/api/me"), /path of the REST API/);
+	assert.throws(() => apiUrl("https://reduck.ai", "/\\evil.example/api/me"), /path of the REST API/);
 	assert.equal(apiUrl("https://reduck.ai", "/api/me").href, "https://reduck.ai/api/me");
 	const out = await reduck("api", `//127.0.0.1:1/api/me`);
 	assert.equal(out.code, 1);
-	assert.match(out.stderr, /path of the Reduck API/);
+	assert.match(out.stderr, /path of the REST API/);
 	assert.equal(calls().length, 0);
 });
 

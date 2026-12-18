@@ -44,8 +44,7 @@
   "dependencies": {
     "@reduck-ai/sdk": "^5.0.0",
     "commander": "15.1.0",
-    "semver": "7.8.6",
-    "yaml": "2.9.1"
+    "semver": "7.8.6"
   },
   "devDependencies": {
     "@tsconfig/node22": "22.0.7",

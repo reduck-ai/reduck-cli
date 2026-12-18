@@ -1,10 +1,10 @@
-// `reduck api` — any route of the Reduck API, called as the signed-in account, the way `gh api`
+// `reduck api` — any route of Reduck's REST API, called as the signed-in account, the way `gh api`
 // calls GitHub's. The named commands cover the frequent tasks; this one covers the rest of the
 // spec the app serves, with no release of the CLI when a route is added.
 
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
-import { extractDetail, LOGIN_HINT } from "./scripts.js";
+import { extractDetail, LOGIN_HINT } from "./errors.js";
 
 export type ApiDeps = {
 	appTarget: () => string;
@@ -30,7 +30,7 @@ const BODYLESS = ["GET", "DELETE"];
  */
 export function apiPath(path: string): string {
 	if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
-		throw new Error(`give a path of the Reduck API, such as /api/me, not a URL: ${path}`);
+		throw new Error(`give a path of the REST API, such as /api/me, not a URL: ${path}`);
 	}
 	return path.startsWith("/") ? path : `/api/${path}`;
 }
@@ -136,7 +136,7 @@ export function operationsText(spec: Spec): string {
 export function apiUrl(base: string, path: string): URL {
 	const url = new URL(path, base);
 	if (url.origin !== new URL(base).origin) {
-		throw new Error(`give a path of the Reduck API, such as /api/me: ${path}`);
+		throw new Error(`give a path of the REST API, such as /api/me: ${path}`);
 	}
 	return url;
 }
@@ -206,7 +206,7 @@ export function registerApiCommand(program: Command, deps: ApiDeps): void {
 			'Add a header, "Name: value". Repeat it to add more.',
 			(val: string, prev: string[] | undefined) => [...(prev ?? []), val]
 		)
-		.description("Call a route of the Reduck API as your account and print the response.")
+		.description("Call a route of the REST API as your account and print the response.")
 		.action(
 			async (
 				path: string | undefined,
