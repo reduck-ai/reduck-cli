@@ -428,10 +428,7 @@ async function getToken(mcpUrl: string, resource = new URL(mcpUrl).origin): Prom
 	};
 
 	let auth = readAuth(mcpUrl);
-	if (!auth.refresh_token && !auth.tokens) {
-		console.error(`error: ${LOGIN_HINT}`);
-		process.exit(1);
-	}
+	if (!auth.refresh_token && !auth.tokens) throw new Error(LOGIN_HINT);
 	const current = fresh(auth);
 	if (current) return current;
 

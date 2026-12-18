@@ -19,7 +19,7 @@
 	],
 	"type": "module",
 	"bin": {
-		"reduck": "./dist/index.js"
+		"reduck": "dist/index.js"
 	},
 	"files": [
 		"dist/",
