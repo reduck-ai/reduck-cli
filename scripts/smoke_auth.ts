@@ -207,6 +207,93 @@ try {
 		badId.code !== 0 && badId.out.includes("<host>/<slug>")
 	);
 
+	console.log(
+		"8. GIVEN a gateway header in REDUCK_EXTRA_HEADERS, an Authorization among them  WHEN an expired token is refreshed  THEN the refresh goes through, with the header"
+	);
+	// A whole OAuth server on one port, as the MCP, the authorization server and the app: the
+	// refresh runs every step of the library against it.
+	let tokenRequest: { authorization?: string; gateway?: string; body: string } | undefined;
+	const oauth = createServer((req, res) => {
+		const base = `http://127.0.0.1:${(oauth.address() as { port: number }).port}`;
+		const json = (status: number, body: unknown) => {
+			res.writeHead(status, { "content-type": "application/json" });
+			res.end(JSON.stringify(body));
+		};
+		let body = "";
+		req.on("data", (chunk) => (body += chunk));
+		req.on("end", () => {
+			if (req.url === "/.well-known/oauth-protected-resource")
+				return json(200, {
+					resource: base,
+					authorization_servers: [base],
+					scopes_supported: ["openid"]
+				});
+			if (req.url === "/.well-known/oauth-authorization-server")
+				return json(200, {
+					issuer: base,
+					authorization_endpoint: `${base}/authorize`,
+					token_endpoint: `${base}/token`,
+					registration_endpoint: `${base}/register`,
+					code_challenge_methods_supported: ["S256"],
+					scopes_supported: ["openid", "offline_access"]
+				});
+			if (req.url === "/token" && req.method === "POST") {
+				tokenRequest = {
+					authorization: req.headers.authorization,
+					gateway: req.headers["x-gateway"] as string | undefined,
+					body
+				};
+				return json(200, {
+					access_token: "fresh",
+					token_type: "Bearer",
+					expires_in: 3600,
+					refresh_token: "r2"
+				});
+			}
+			if (req.url === "/api/me") return json(200, { handle: "@stub" });
+			json(401, {});
+		});
+	});
+	await new Promise<void>((r) => oauth.listen(0, "127.0.0.1", r));
+	const oauthUrl = `http://127.0.0.1:${(oauth.address() as { port: number }).port}`;
+	seed({
+		servers: {
+			[oauthUrl]: {
+				client_id: "c",
+				scope: "openid offline_access",
+				refresh_token: "r1",
+				tokens: { [oauthUrl]: { access_token: "stale", expires_at: 0 } }
+			}
+		}
+	});
+	const refreshed = await cli(["api", "me"], {
+		REDUCK_MCP_URL: oauthUrl,
+		REDUCK_APP_URL: oauthUrl,
+		REDUCK_EXTRA_HEADERS: JSON.stringify({
+			Authorization: "Basic Z2F0ZXdheQ==",
+			"x-gateway": "1"
+		})
+	});
+	oauth.close();
+	expect(`the command succeeds (${refreshed.out.trim().split("\n")[0]})`, refreshed.code === 0);
+	expect(
+		"the refresh carries the gateway headers",
+		tokenRequest?.authorization === "Basic Z2F0ZXdheQ==" && tokenRequest.gateway === "1"
+	);
+	expect(
+		"the refresh names the resource and the refresh token",
+		new URLSearchParams(tokenRequest?.body).get("resource") === oauthUrl &&
+			new URLSearchParams(tokenRequest?.body).get("refresh_token") === "r1"
+	);
+	const stored = slots()[oauthUrl] as {
+		refresh_token?: string;
+		tokens?: Record<string, { access_token: string }>;
+	};
+	expect(
+		"the new tokens are stored",
+		stored?.refresh_token === "r2" && stored.tokens?.[oauthUrl]?.access_token === "fresh"
+	);
+
 	console.log("PASS: all auth/config assertions hold");
 } finally {
 	rmSync(HOME, { recursive: true, force: true });

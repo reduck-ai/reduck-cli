@@ -35,16 +35,19 @@ const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "[::1]", "localhost"];
 const isLoopback = (url: string | undefined): boolean =>
 	url === undefined || LOOPBACK_HOSTS.includes(new URL(url).hostname);
 
-// The options of every request to the authorization server. OAuth 2.1 (section 1.5) and the MCP
-// specification require TLS, which oauth4webapi enforces; the local stack, which never leaves the
-// machine, is the one exemption. Better Auth refuses a POST without the `Origin` of its own site.
+// The options of every request to the authorization server.
+// - OAuth 2.1 (section 1.5) and the MCP specification require TLS, which oauth4webapi enforces; the
+//   local stack, which never leaves the machine, is the one exemption. The library marks that
+//   option deprecated only to flag it as meant for local development, which is this use.
+// - Better Auth refuses a POST without the `Origin` of its own site.
+// - REDUCK_EXTRA_HEADERS goes through `customFetch`, after the library's own checks: a gateway
+//   often wants an `Authorization` of its own, a header name the library refuses in `headers`.
 const requestOptions = (d: Discovered, endpoint: string | undefined, signal?: AbortSignal) => ({
-	headers: {
-		...(endpoint ? { Origin: new URL(endpoint).origin } : {}),
-		...extraHeaders()
-	},
+	headers: Object.fromEntries(endpoint ? [["Origin", new URL(endpoint).origin]] : []),
 	signal,
-	[o.allowInsecureRequests]: d.loopback
+	[o.allowInsecureRequests]: d.loopback,
+	[o.customFetch]: (url: string, init: { headers: Record<string, string> } & RequestInit) =>
+		fetch(url, { ...init, headers: { ...init.headers, ...extraHeaders() } })
 });
 
 // A client registered without a secret authenticates with its id alone.
@@ -141,7 +144,9 @@ async function discover(mcpUrl: string, signal?: AbortSignal): Promise<Discovere
 		// Reduck's authorization server always answers with RFC 9207's `iss`. Saying so makes its
 		// absence a failure, so a mix-up cannot pass as an older server.
 		as: { ...as, authorization_response_iss_parameter_supported: true },
-		resource: prm.resource,
+		// The origin, as the stored tokens are keyed: the library accepts a `resource` that differs
+		// from it by a trailing slash.
+		resource: resourceId.origin,
 		scope: [...scopes].join(" "),
 		loopback: isLoopback(issuer) && endpoints.every(isLoopback)
 	};
@@ -388,22 +393,18 @@ export async function login(mcpUrl: string, appUrl: string): Promise<void> {
 // A refused refresh token (`invalid_grant`) is a sign-out; any other failure (the network, the
 // server) is reported as it is, so a user is not sent to sign in again for nothing.
 async function refresh(auth: Auth, mcpUrl: string, resource: string): Promise<Auth> {
+	if (!auth.refresh_token || !auth.client_id)
+		throw new Error("You are signed out. Run `npx @reduck-ai/cli@latest login`.");
 	const d = await discover(mcpUrl);
 	const client = clientOf(auth);
 	try {
 		const tok = await o.processRefreshTokenResponse(
 			d.as,
 			client,
-			await o.refreshTokenGrantRequest(
-				d.as,
-				client,
-				clientAuth(client),
-				auth.refresh_token ?? "",
-				{
-					...requestOptions(d, d.as.token_endpoint),
-					additionalParameters: { resource }
-				}
-			)
+			await o.refreshTokenGrantRequest(d.as, client, clientAuth(client), auth.refresh_token, {
+				...requestOptions(d, d.as.token_endpoint),
+				additionalParameters: { resource }
+			})
 		);
 		return storeToken(mcpUrl, auth, resource, tok);
 	} catch (e) {
