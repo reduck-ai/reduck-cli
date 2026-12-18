@@ -6,6 +6,7 @@
 pnpm install
 pnpm build    # bundles src/ into dist/index.js
 pnpm check    # type check, and README.md against the output of --help
+pnpm format   # formats the code; pnpm check fails on a file it would change
 pnpm test     # unit tests
 node dist/index.js --help
 ```
