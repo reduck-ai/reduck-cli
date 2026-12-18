@@ -49,7 +49,10 @@ let host = "";
 let server: Server | undefined;
 let seen: Seen[] = [];
 // The app's answer per route, set per test. A function gets the request's count on that route.
-let routes: Record<string, (n: number, req: Seen) => { status: number; body?: unknown; headers?: Record<string, string> }> = {};
+let routes: Record<
+	string,
+	(n: number, req: Seen) => { status: number; body?: unknown; headers?: Record<string, string> }
+> = {};
 
 const run = (over: Partial<RunRow> & Record<string, unknown> = {}) => ({
 	id: RUN_ID,
@@ -156,7 +159,10 @@ test("one script runs on the user's own browser, and prints its result", async (
 
 test("--device names the device, and no browser", async () => {
 	const device = "44444444-4444-4444-8444-444444444444";
-	routes["POST /api/scripts/reduck/example.com/title/runs"] = () => ({ status: 201, body: run() });
+	routes["POST /api/scripts/reduck/example.com/title/runs"] = () => ({
+		status: 201,
+		body: run()
+	});
 	const out = await reduck("--script", "reduck/example.com/title", "--device", device);
 
 	assert.equal(out.code, 0, out.stderr);
@@ -207,7 +213,11 @@ test("a file input is uploaded first, with no credential, and the run names it b
 
 test("a missing file stops the command before any request", async () => {
 	const missing = join(tmp, "nope.png");
-	const out = await reduck("--script", "mail.google.com/send_email", `file:attachment=${missing}`);
+	const out = await reduck(
+		"--script",
+		"mail.google.com/send_email",
+		`file:attachment=${missing}`
+	);
 
 	assert.notEqual(out.code, 0);
 	assert.ok(out.stderr.includes(`no such file: ${missing}`), out.stderr);

@@ -228,7 +228,9 @@ export function registerApiCommand(program: Command, deps: ApiDeps): void {
 				if (!res.ok) {
 					const message =
 						res.status === 401 ? LOGIN_HINT : errorMessage(await res.text());
-					console.error(`error: ${message} (HTTP ${res.status} on ${req.method} ${req.path})`);
+					console.error(
+						`error: ${message} (HTTP ${res.status} on ${req.method} ${req.path})`
+					);
 					process.exitCode = 1;
 					return;
 				}

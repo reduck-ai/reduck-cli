@@ -40,7 +40,12 @@ async function listen(
 		let body = "";
 		req.on("data", (chunk) => (body += chunk));
 		req.on("end", () => {
-			log().push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers, body });
+			log().push({
+				method: req.method ?? "",
+				url: req.url ?? "",
+				headers: req.headers,
+				body
+			});
 			const answer = handler(req, body);
 			res.statusCode = answer.status;
 			for (const [k, v] of Object.entries(answer.headers ?? {})) res.setHeader(k, v);
@@ -62,7 +67,9 @@ before(async () => {
 		(req) => {
 			if (req.url === "/api/version") return { status: 404 };
 			const path = (req.url ?? "").split("?")[0];
-			return routes[`${req.method} ${path}`] ?? { status: 500, body: { error: `stub: ${path}` } };
+			return (
+				routes[`${req.method} ${path}`] ?? { status: 500, body: { error: `stub: ${path}` } }
+			);
 		},
 		() => seen
 	);
@@ -140,8 +147,14 @@ test("a URL is refused: the credential goes to the Reduck server only", () => {
 });
 
 test("a path that resolves to another host is refused", async () => {
-	assert.throws(() => apiUrl("https://reduck.ai", "//evil.example/api/me"), /path of the REST API/);
-	assert.throws(() => apiUrl("https://reduck.ai", "/\\evil.example/api/me"), /path of the REST API/);
+	assert.throws(
+		() => apiUrl("https://reduck.ai", "//evil.example/api/me"),
+		/path of the REST API/
+	);
+	assert.throws(
+		() => apiUrl("https://reduck.ai", "/\\evil.example/api/me"),
+		/path of the REST API/
+	);
 	assert.equal(apiUrl("https://reduck.ai", "/api/me").href, "https://reduck.ai/api/me");
 	const out = await reduck("api", `//127.0.0.1:1/api/me`);
 	assert.equal(out.code, 1);
@@ -204,7 +217,10 @@ test("an HTTP error goes to stderr with its status, and exits 1", async () => {
 });
 
 test("a 401 says how to sign in", async () => {
-	routes["GET /api/me"] = { status: 401, body: { code: "unauthenticated", error: "invalid_token" } };
+	routes["GET /api/me"] = {
+		status: 401,
+		body: { code: "unauthenticated", error: "invalid_token" }
+	};
 	const out = await reduck("api", "me");
 
 	assert.equal(out.code, 1);

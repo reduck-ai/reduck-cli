@@ -60,9 +60,7 @@ if (/not authenticated/i.test(who.out))
 	);
 expect("api me succeeds", who.code === 0 && who.out.includes('"email"'));
 
-console.log(
-	"2. GIVEN the probe exists  WHEN api scripts runs  THEN it appears"
-);
+console.log("2. GIVEN the probe exists  WHEN api scripts runs  THEN it appears");
 // PROBE is [<handle>/]<host>/<slug>, a script address.
 const parts = PROBE.split("/");
 const [probeHost, probeSlug] = parts.slice(-2);
@@ -73,9 +71,7 @@ expect(
 	list.code === 0 && list.out.includes(`"slug": "${probeSlug}"`)
 );
 
-console.log(
-	"3. GIVEN the probe  WHEN run executes it  THEN EXPECT lands on stdout, exit 0"
-);
+console.log("3. GIVEN the probe  WHEN run executes it  THEN EXPECT lands on stdout, exit 0");
 const r = await cli(["run", "--script", PROBE]);
 expect(`run exits 0`, r.code === 0);
 expect(`output contains ${JSON.stringify(EXPECT)}`, r.out.includes(EXPECT));

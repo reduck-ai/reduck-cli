@@ -5,7 +5,8 @@
 ```bash
 pnpm install
 pnpm build    # bundles src/ into dist/index.js
-pnpm check    # type check, and README.md against the output of --help
+pnpm check    # type check, formatting, and README.md against the output of --help
+pnpm format   # formats the code; pnpm check fails on a file it would change
 pnpm test     # unit tests
 node dist/index.js --help
 ```
@@ -17,16 +18,16 @@ from `https://flock.reduck.ai/client/` into `tests/.runtime/`. Set
 
 ## Environment variables
 
-| Variable             | Default                  | Use                                       |
-| -------------------- | ------------------------ | ----------------------------------------- |
-| `REDUCK_API_KEY`     | none                     | Authenticate with an API key, not OAuth.  |
-| `REDUCK_MCP_URL`     | `https://mcp.reduck.ai`  | The Reduck MCP: sign-in and `skill`.      |
-| `REDUCK_APP_URL`     | `https://reduck.ai`      | The Reduck API that the commands call.    |
-| `REDUCK_FLOCK_URL`   | `https://flock.reduck.ai`| The flock host.                           |
-| `REDUCK_CONFIG`      | `~/.config/reduck/config.json` | Where the credentials are kept.     |
-| `REDUCK_EXPERIMENTAL`| none                     | `1` shows the experimental commands.      |
-| `REDUCK_EXTRA_HEADERS` | none                   | A JSON object of headers to send with each request. |
-| `REDUCK_EXTRA_AUTH_PARAMS` | none               | A JSON object of query parameters to add to the sign-in URL. |
+| Variable                   | Default                        | Use                                                          |
+| -------------------------- | ------------------------------ | ------------------------------------------------------------ |
+| `REDUCK_API_KEY`           | none                           | Authenticate with an API key, not OAuth.                     |
+| `REDUCK_MCP_URL`           | `https://mcp.reduck.ai`        | The Reduck MCP: sign-in and `skill`.                         |
+| `REDUCK_APP_URL`           | `https://reduck.ai`            | The Reduck API that the commands call.                       |
+| `REDUCK_FLOCK_URL`         | `https://flock.reduck.ai`      | The flock host.                                              |
+| `REDUCK_CONFIG`            | `~/.config/reduck/config.json` | Where the credentials are kept.                              |
+| `REDUCK_EXPERIMENTAL`      | none                           | `1` shows the experimental commands.                         |
+| `REDUCK_EXTRA_HEADERS`     | none                           | A JSON object of headers to send with each request.          |
+| `REDUCK_EXTRA_AUTH_PARAMS` | none                           | A JSON object of query parameters to add to the sign-in URL. |
 
 ## README.md
 
