@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
-import { extractDetail, LOGIN_HINT } from "./scripts.js";
+import { extractDetail, LOGIN_HINT } from "./errors.js";
 
 export type ApiDeps = {
 	appTarget: () => string;

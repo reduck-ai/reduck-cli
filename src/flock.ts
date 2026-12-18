@@ -12,24 +12,23 @@
 //   init              write the folder a deploy expects
 //   test              run the folder's offline suite against the host's runtime and test kit
 //   deploy            build + upload a release, and serve it to every install
-//   images / image    what you have published, and what one of them currently is
-//   publish / unpublish                     whether anyone may install it
-//   releases / rollback                     what shipped, and back to one of them
-//   archive / unarchive                     withdraw it; installs keep running
 //
 //   ── an app, which is one install ──
 //   install           mint one from an image, in a scope you choose
-//   apps / open / link                      what you can reach, and which one this folder means
+//   open / link                             the app in a browser, and which one this folder means
 //   sql               the records — one statement, a script, or a prompt
 //   db / db:download / db:reset             the database's shape, its bytes, its delete
 //   files / files:get / files:put / files:add / files:rm   the corpus
 //   config / config:set / config:unset      the app's config document
-//   secrets / secrets:set / secrets:page / secrets:unset   the values behind ${VAR}
 //   destroy           the app, its blobs, its database
 //
+// What the app's API answers on its own (the images, their releases, visibility and archive; the
+// apps and their secrets) has no command here: `reduck api app-images/…` and `reduck api apps/…`
+// reach it. The commands below are the ones that need the folder or the flock host.
+//
 // WHO MAY OPEN AN APP is its owning scope and nobody else — its database, blobs and secrets are
-// the owner's, so opening one is reading their rows. Sharing the THING is `publish`, and what
-// that gets somebody else is an install of their own, which starts empty.
+// the owner's, so opening one is reading their rows. Sharing the THING is making its image
+// public, and what that gets somebody else is an install of their own, which starts empty.
 //
 // THE OPERATOR READS THE SAME DOORS THE PAGE DOES. `sql` and `files` hand straight
 // through to /sql and /file rather than to a parallel admin path, so what a query
@@ -88,30 +87,15 @@ import { openBrowser } from "./open.js";
 import {
 	createReduckClient,
 	createApp,
-	getApp,
 	listAllApps,
-	listApps,
 	getMe,
-	getAppSecrets,
-	updateAppSecrets,
-	archiveAppImage,
 	createAppImage,
 	getAppImage,
-	listAllAppImages,
-	listAppImageReleases,
-	listAppImages,
 	publishAppImageRelease,
-	restoreAppImage,
-	rollbackAppImage,
-	startAppImageRelease,
-	updateAppImage,
-	type App,
-	type AppImage,
-	type AppImageSummary,
-	type AppSecret,
-	type AppSummary
+	startAppImageRelease
 } from "@reduck-ai/sdk";
 import { extraHeaders } from "./extra.js";
+import { extractDetail } from "./errors.js";
 import { experimental } from "./experimental.js";
 
 const DEFAULT_FLOCK_URL = "https://flock.reduck.ai";
@@ -404,16 +388,10 @@ type Answered<T> = { data?: T; error?: unknown; response?: Response };
  */
 function unwrap<T>(result: Answered<T>, what: string): T {
 	if (result.data !== undefined) return result.data;
-	const answer = (result.error ?? {}) as { error?: string; variables?: Record<string, string[]> };
-	const fields = Object.entries(answer.variables ?? {})
-		.flatMap(([field, errors]) => errors.map((message) => `${field}: ${message}`))
-		.join("; ");
 	const where = result.response
 		? `${new URL(result.response.url).host} ${result.response.status}`
 		: new URL(appTarget()).host;
-	throw new Error(
-		`${what} → ${where}: ${answer.error ?? "failed"}${fields ? ` (${fields})` : ""}`
-	);
+	throw new Error(`${what} → ${where}: ${extractDetail(result.error ?? { error: "failed" })}`);
 }
 
 /**
@@ -1219,27 +1197,6 @@ async function readStdin(): Promise<string> {
 
 // ── commands ────────────────────────────────────────────────────────────────
 
-// One line per secret, name and reach. The flag is spelled out on every line rather than shown
-// only where it is set: task-only is the default, and someone scanning for what a browser can
-// reach should not have to know that absence means closed.
-function printSecrets(secrets: AppSecret[]): string {
-	return (
-		secrets.map((s) => `${s.name}\t${s.page_usable ? "page+task" : "task-only"}`).join("\n") ||
-		"(none)"
-	);
-}
-
-// The URL is built here rather than read off the app: the app row says nothing about WHICH
-// flock serves it, and this command already knows which one it is talking to.
-function printApp(app: AppSummary, host: string): void {
-	const image = app.image ? `${app.image.handle}/${app.image.slug}` : "(image gone)";
-	console.log(
-		`${app.id}  ${app.name.padEnd(24)} ${app.owner.handle.padEnd(20)} ${image.padEnd(28)} ${
-			app.current_release ? `v${app.current_release}` : "nothing deployed"
-		}  ${host}/app/${app.id}`
-	);
-}
-
 // ── the scaffold ────────────────────────────────────────────────────────────────────────────────
 
 /** A folder name as a slug: the address rules, applied to whatever the directory is called. */
@@ -1664,71 +1621,6 @@ async function appScope<T>(
 	return fn(found.owner.handle, appId);
 }
 
-/**
- * The (handle, slug) pair an image is addressed by: the slug from manifest.json, which is the
- * committed half, and the scope from flock.json, which is the machine's.
- *
- * A folder that has never been deployed has no scope recorded, so the caller's own is assumed —
- * the same assumption `deploy` makes, and wrong in exactly the one case `--project` exists for.
- */
-async function imageScope<T>(
-	deps: FlockDeps,
-	dirArg: string | undefined,
-	opts: { host?: string },
-	fn: (handle: string, slug: string) => Promise<T>
-): Promise<T> {
-	const dir = resolve(dirArg ?? ".");
-	const host = flockTarget(opts.host);
-	const link = readLink(dir);
-	const manifest = readManifest(dir);
-	const handle =
-		(link.host && link.host !== host ? undefined : link.handle) ?? (await callerHandle(deps));
-	return fn(handle, manifest.slug);
-}
-
-/** One image as a row: the address, what it serves, and who can get at it. */
-function printImage(image: AppImage | AppImageSummary): void {
-	console.log(
-		[
-			`${image.owner.handle}/${image.slug}`,
-			image.current_release === null ? "not deployed" : `v${image.current_release}`,
-			image.visibility === "public" ? "public" : "private",
-			`${image.install_count} install(s)`,
-			image.archived_at ? "archived" : ""
-		]
-			.filter(Boolean)
-			.join("\t")
-	);
-}
-
-async function setVisibility(
-	deps: FlockDeps,
-	dirArg: string | undefined,
-	opts: { host?: string },
-	visibility: "public" | "private"
-): Promise<void> {
-	await imageScope(deps, dirArg, opts, async (handle, slug) => {
-		const image = unwrap(
-			await updateAppImage({
-				client: await appClient(deps),
-				path: { handle, slug },
-				body: { visibility }
-			}),
-			`updating ${handle}/${slug}`
-		);
-		// "Public" and "in the catalogue" are two different things, and only one of them is this
-		// call's to grant: the catalogue lists approved owners, so for everyone else public means
-		// anyone with the address may install it, which is worth stating rather than implying a
-		// listing that will not appear.
-		console.error(
-			visibility === "public"
-				? `${handle}/${slug} is public — anyone signed in may install it from ` +
-						`its page. Listing it in the catalogue is Reduck's to grant, separately.`
-				: `${handle}/${slug} is private again; the ${image.install_count} existing install(s) keep running`
-		);
-	});
-}
-
 function parsePairs(tokens: string[], what: string): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const token of tokens) {
@@ -1910,7 +1802,7 @@ Reduck's own API is not a host: script runs and model calls go through the \`red
 door, which carries the token of whoever is looking at the page and runs only the
 scripts the manifest lists — so signing in to Reduck is what pays for both. A provider
 you want to call directly is an ordinary third-party host — declare it and set its key
-with secrets:set, like any other. So is the Reduck MCP itself, reached through \`fetch\`
+in the app's secrets, like any other. So is the Reduck MCP itself, reached through \`fetch\`
 with an API key of the app's own, for anything the \`reduck\` door does not open.
 
 Examples:
@@ -1921,7 +1813,7 @@ Examples:
   $ npx @reduck-ai/cli@latest flock prompt edit qualify
   $ npx @reduck-ai/cli@latest flock task enrich '{"domain":"stripe.com"}'
   $ npx @reduck-ai/cli@latest flock cron:add digest "0 9 * * *"
-  $ npx @reduck-ai/cli@latest flock secrets:set NOTION_TOKEN=secret_…
+  $ npx @reduck-ai/cli@latest api -X PATCH apps/<handle>/<app-id>/secrets 'secrets:={"NOTION_TOKEN":"secret_…"}'
   $ REDUCK_FLOCK_URL=https://flock.example.com npx @reduck-ai/cli@latest flock deploy ./my-app`
 		);
 
@@ -2094,194 +1986,6 @@ Examples:
 				"Mint an app from an image: its own database, its own blobs, its own secret values."
 			)
 	).action((image: string, opts) => installCmd(deps, image, opts));
-
-	target(
-		flock
-			.command("images")
-			.option("--project <handle>", 'Only this owner\'s images (a project slug, or "@user").')
-			.option("--catalogue", "The public catalogue instead — what anyone may install.")
-			.description("The images you can reach: your own, your projects', and the catalogue.")
-	).action(async (opts: { project?: string; catalogue?: boolean }) => {
-		const client = await appClient(deps);
-		const page = opts.project
-			? unwrap(
-					await listAppImages({
-						client,
-						path: { handle: opts.project },
-						query: { page_size: 100 }
-					}),
-					`listing ${opts.project}'s images`
-				)
-			: unwrap(
-					await listAllAppImages({
-						client,
-						query: {
-							page_size: 100,
-							...(opts.catalogue ? { catalogue_only: "true" } : {})
-						}
-					}),
-					"listing images"
-				);
-		if (!page.data.length) {
-			console.error("No images yet — `reduck flock deploy`.");
-			return;
-		}
-		for (const image of page.data) printImage(image);
-		if (page.has_next_page)
-			console.error(`\n… and more (showing ${page.data.length} of ${page.total_count}).`);
-	});
-
-	target(
-		flock
-			.command("image")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description("One image: what it is, what it serves, and how many apps run it.")
-	).action((dir, opts) =>
-		imageScope(deps, dir, opts, async (handle, slug) => {
-			const client = await appClient(deps);
-			const image = unwrap(
-				await getAppImage({ client, path: { handle, slug } }),
-				`reading ${handle}/${slug}`
-			);
-			printImage(image);
-			console.log(`\nabout:    ${image.about || "—"}`);
-			console.log(`installs: ${image.install_count}`);
-			console.log(`releases: ${image.release_count}`);
-			const needs = image.manifest?.secrets ?? [];
-			console.log(
-				`needs:    ${
-					needs
-						.map(
-							(s) =>
-								`${s.name}${s.required ? "" : " (optional)"}${s.page ? " [page]" : ""}`
-						)
-						.join(", ") || "nothing"
-				}`
-			);
-		})
-	);
-
-	target(
-		flock
-			.command("publish")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description("Make it public: anyone signed in may install it.")
-	).action((dir, opts) => setVisibility(deps, dir, opts, "public"));
-
-	target(
-		flock
-			.command("unpublish")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description("Take it out of the catalogue. Apps already installed keep running.")
-	).action((dir, opts) => setVisibility(deps, dir, opts, "private"));
-
-	target(
-		flock
-			.command("archive")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description(
-				"Withdraw the image: no new installs, no new releases. Existing apps keep running."
-			)
-	).action((dir, opts) =>
-		imageScope(deps, dir, opts, async (handle, slug) => {
-			const image = unwrap(
-				await archiveAppImage({ client: await appClient(deps), path: { handle, slug } }),
-				`archiving ${handle}/${slug}`
-			);
-			console.error(
-				`Archived ${handle}/${slug}${
-					image.install_count ? ` — ${image.install_count} install(s) keep running` : ""
-				}`
-			);
-		})
-	);
-
-	target(
-		flock
-			.command("unarchive")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description("Put a withdrawn image back. Nothing was destroyed.")
-	).action((dir, opts) =>
-		imageScope(deps, dir, opts, async (handle, slug) => {
-			unwrap(
-				await restoreAppImage({ client: await appClient(deps), path: { handle, slug } }),
-				`restoring ${handle}/${slug}`
-			);
-			console.error(`Restored ${handle}/${slug}`);
-		})
-	);
-
-	target(
-		flock
-			.command("apps")
-			.option("--project <handle>", 'Only this owner\'s apps (a project slug, or "@user").')
-			.description("List the apps you can reach on this flock: your own, and your projects'.")
-	).action(async (opts: { host?: string; project?: string }) => {
-		const client = await appClient(deps);
-		const page = opts.project
-			? unwrap(
-					await listApps({
-						client,
-						path: { handle: opts.project },
-						query: { page_size: 100 }
-					}),
-					`listing ${opts.project}'s apps`
-				)
-			: unwrap(await listAllApps({ client, query: { page_size: 100 } }), "listing your apps");
-
-		if (!page.data.length) {
-			console.error("No apps yet — `reduck flock deploy`.");
-			return;
-		}
-		const host = flockTarget(opts.host);
-		for (const app of page.data) printApp(app, host);
-		if (page.has_next_page)
-			console.error(`\n… and more (showing ${page.data.length} of ${page.total_count}).`);
-	});
-
-	target(
-		flock
-			.command("info")
-			.argument("[dir]", "The app folder (default: the current directory).")
-			.description(
-				"Everything about one install: what it runs, its config, its secret names."
-			)
-	).action((dir, opts) =>
-		appScope(deps, dir, opts, async (handle, appId) => {
-			const client = await appClient(deps);
-			const app: App = unwrap(
-				await getApp({ client, path: { handle, app_id: appId } }),
-				`reading app ${appId}`
-			);
-			printApp(app, flockTarget(opts.host));
-			console.log(
-				`\nruns:    ${
-					app.image
-						? `${app.image.handle}/${app.image.slug}`
-						: "nothing — its image is gone"
-				}`
-			);
-			// Behind its image means an update has not landed here: a migration that would not
-			// apply leaves an app on the code that matches the schema it actually has.
-			if (app.image && app.image.current_release !== app.current_release) {
-				console.log(
-					`         behind — the image is on v${app.image.current_release}, this is on ` +
-						`${app.current_release === null ? "nothing" : `v${app.current_release}`}`
-				);
-			}
-			console.log(
-				`secrets: ${
-					app.secrets
-						.map((s) => `${s.name}${s.page_usable ? " (page)" : ""}`)
-						.join(", ") || "none"
-				}`
-			);
-			console.log(
-				`grant:   ${Object.keys(app.api_grant as Record<string, unknown>).join(", ") || "none"}`
-			);
-			console.log(`config:  ${JSON.stringify(app.config, null, 2)}`);
-		})
-	);
 
 	target(
 		flock
@@ -3770,122 +3474,8 @@ Examples:
 
 	target(
 		flock
-			.command("secrets")
-			.argument("[dir]", "The app folder (default: the current directory).")
-			.description(
-				"List the secret NAMES this app holds, and which of them a page may spend. Values never come back — that is the point."
-			)
-	).action((dir, opts) =>
-		appScope(deps, dir, opts, async (handle, appId) => {
-			const { secrets } = unwrap(
-				await getAppSecrets({
-					client: await appClient(deps),
-					path: { handle, app_id: appId }
-				}),
-				`reading ${appId}'s secrets`
-			);
-			// The flag is shown on every line rather than only where it is set: "task-only" is
-			// the default, and a reader scanning for what a browser can reach should not have to
-			// know that absence means closed.
-			console.log(printSecrets(secrets));
-		})
-	);
-
-	target(
-		flock
-			.command("secrets:set")
-			.argument(
-				"<pairs...>",
-				"NAME=VALUE — the values behind ${NAME} in the manifest's hosts."
-			)
-			.option("--dir <dir>", "The app folder (default: the current directory).")
-			.option(
-				"--page",
-				"Also let the PAGE spend these. Without it they are task-only: an app's server-side code may use every secret, a browser only what is opened here."
-			)
-	).action(
-		(pairs: string[], opts: { dir?: string; app?: string; host?: string; page?: boolean }) =>
-			appScope(deps, opts.dir, opts, async (handle, appId) => {
-				const values = parsePairs(pairs, "secrets:set");
-				// Always explicit, both ways. Sending `page_usable` even when the flag is absent is
-				// what makes `secrets:set` idempotent: re-running it without --page CLOSES a secret
-				// that had been opened, rather than quietly leaving the old answer in place.
-				const body = Object.fromEntries(
-					Object.entries(values).map(([name, value]) => [
-						name,
-						{ value, page_usable: Boolean(opts.page) }
-					])
-				);
-				const { secrets } = unwrap(
-					await updateAppSecrets({
-						client: await appClient(deps),
-						path: { handle, app_id: appId },
-						body: { secrets: body }
-					}),
-					`setting ${appId}'s secrets`
-				);
-				console.error(
-					`Set ${Object.keys(values).join(", ")} (${opts.page ? "page+task" : "task-only"})`
-				);
-				console.log(printSecrets(secrets));
-			})
-	);
-
-	target(
-		flock
-			.command("secrets:page")
-			.argument("<names...>", "Secret names to open to the page.")
-			.option("--off", "Close them again — task-only.")
-			.option("--dir <dir>", "The app folder (default: the current directory).")
-			.description(
-				"Open (or close) secrets to the PAGE without re-sending their values. A task may always spend every secret."
-			)
-	).action(
-		(names: string[], opts: { dir?: string; app?: string; host?: string; off?: boolean }) =>
-			appScope(deps, opts.dir, opts, async (handle, appId) => {
-				// The reason this command exists at all: changing a boolean must not require
-				// re-typing a credential, which is how one ends up in a shell history.
-				const body = Object.fromEntries(
-					names.map((name) => [name, { page_usable: !opts.off }])
-				);
-				const { secrets } = unwrap(
-					await updateAppSecrets({
-						client: await appClient(deps),
-						path: { handle, app_id: appId },
-						body: { secrets: body }
-					}),
-					`updating ${appId}'s secrets`
-				);
-				console.log(printSecrets(secrets));
-			})
-	);
-
-	target(
-		flock
-			.command("secrets:unset")
-			.argument("<names...>", "Secret names to remove.")
-			.option("--dir <dir>", "The app folder (default: the current directory).")
-			.description("Remove secrets from the app.")
-	).action((names: string[], opts: { dir?: string; app?: string; host?: string }) =>
-		appScope(deps, opts.dir, opts, async (handle, appId) => {
-			const body: Record<string, null> = {};
-			for (const name of names) body[name] = null;
-			const { secrets } = unwrap(
-				await updateAppSecrets({
-					client: await appClient(deps),
-					path: { handle, app_id: appId },
-					body: { secrets: body }
-				}),
-				`removing ${appId}'s secrets`
-			);
-			console.log(printSecrets(secrets));
-		})
-	);
-
-	target(
-		flock
 			.command("link")
-			.argument("<uuid>", "The app to operate from this folder (from `flock apps`).")
+			.argument("<uuid>", "The app to operate from this folder (from `reduck api apps`).")
 			.option("--dir <dir>", "The folder to link it into (default: the current directory).")
 			.description(
 				"Point this folder's app-scoped commands at an existing install, without minting one."
@@ -3899,67 +3489,6 @@ Examples:
 				app: { id: appId, handle }
 			});
 			console.error(`${linkPath(dir)} now points at ${handle}'s ${appId}`);
-		})
-	);
-
-	target(
-		flock
-			.command("releases")
-			.argument("[dir]", "The image folder (default: the current directory).")
-			.description("What this image has shipped, newest first.")
-	).action((dir, opts) =>
-		imageScope(deps, dir, opts, async (handle, slug) => {
-			const releases = unwrap(
-				await listAppImageReleases({
-					client: await appClient(deps),
-					path: { handle, slug },
-					query: { page_size: 100 }
-				}),
-				`reading ${handle}/${slug}'s releases`
-			);
-			for (const release of releases.data) {
-				console.log(
-					[
-						`v${release.number}`,
-						release.published_at ?? "never finished uploading",
-						release.current ? "← serving" : ""
-					]
-						.filter(Boolean)
-						.join("\t")
-				);
-			}
-		})
-	);
-
-	target(
-		flock
-			.command("rollback")
-			.argument("<release>", "The release number to serve (from `releases`).")
-			.option("--dir <dir>", "The image folder (default: the current directory).")
-			.description(
-				"Serve an earlier release, to every install at once. A pointer move — the bytes are still there."
-			)
-	).action((release: string, opts: { dir?: string; host?: string }) =>
-		imageScope(deps, opts.dir, opts, async (handle, slug) => {
-			const image = unwrap(
-				await rollbackAppImage({
-					client: await appClient(deps),
-					path: { handle, slug },
-					body: { release: Number(release) }
-				}),
-				`rolling ${handle}/${slug} back to v${release}`
-			);
-			// Not "serving v1 to N installs": one whose database has already climbed past v1 stays
-			// where it is, because nothing says how to unmigrate it. Saying so is the difference
-			// between a rollback you can trust and one that quietly reached half of them.
-			console.error(
-				`Now serving v${image.current_release}` +
-					(image.install_count
-						? `. Of ${image.install_count} install(s), the ones that never ran a ` +
-							`migration above it follow on their next load; any whose tables have ` +
-							`moved past it stay where they are.`
-						: " — nothing is installed from it yet.")
-			);
 		})
 	);
 

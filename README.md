@@ -18,10 +18,17 @@ Reduck CLI is a command-line tool that connects your browser to [Reduck](https:/
     npx @reduck-ai/cli@latest login
     ```
 
-2. Run a script:
+2. Find a script, and read the inputs it takes:
 
     ```bash
-    npx @reduck-ai/cli@latest run --script linkedin.com/get_profile_info username=williamhgates
+    npx @reduck-ai/cli@latest api scripts q=linkedin
+    npx @reduck-ai/cli@latest api scripts/reduck/linkedin.com/get_profile
+    ```
+
+3. Run it:
+
+    ```bash
+    npx @reduck-ai/cli@latest run --script reduck/linkedin.com/get_profile publicId=williamhgates
     ```
 
 ## Authentication
@@ -52,17 +59,8 @@ Commands:
                                     PKCE).
   logout                            Revoke and remove saved credentials for the
                                     active MCP target.
-  list|ls [options] [handle]        List scripts. Without a handle, searches
-                                    across your own, your projects', and the
-                                    official scripts. With a handle, scopes to
-                                    that owner.
-  read [options] <script>           Read a saved script's contract (loggedIn +
-                                    input/output JSON Schemas) — the arg names
-                                    to pass to `run`.
   skill [name]                      Print Reduck skill docs to stdout. Public:
                                     you do not need to sign in.
-  whoami                            Show which Reduck account the CLI is
-                                    authenticated as.
   run [options]                     Run one or more saved scripts on your
                                     browser, through the paired extension.
                                     Repeat --script to run several at once, each
@@ -72,74 +70,6 @@ Commands:
   help [command]                    display help for command
 
 Some commands are experimental and hidden from this list. Set REDUCK_EXPERIMENTAL=1 to show them.
-```
-
-<!-- /from -->
-
-### `list`
-
-<!-- from: npx @reduck-ai/cli@latest list --help -->
-
-```text
-Usage: npx @reduck-ai/cli@latest list|ls [options] [handle]
-
-List scripts. Without a handle, searches across your own, your projects', and
-the official scripts. With a handle, scopes to that owner.
-
-Arguments:
-  handle                     Optional owner scope: "@user" (with @) for a user,
-                             or a project handle (without @), e.g. "reduck" for
-                             the official scripts. Omit for a cross-owner
-                             search.
-
-Options:
-  -q, --query <q>            Search across name, slug, host, description and the
-                             input/output schemas. Ranks by relevance.
-  --host <host>              Filter by host (e.g. linkedin.com).
-  --visibility <visibility>  Visibility filter: "public" or "private". Omit to
-                             show both. (choices: "public", "private")
-  --archived <filter>        Archive filter: "exclude" (default) hides archived,
-                             "only" shows archived exclusively, "include" shows
-                             both. (choices: "exclude", "include", "only",
-                             default: "exclude")
-  -h, --help                 display help for command
-
-Examples:
-  $ npx @reduck-ai/cli@latest list
-  $ npx @reduck-ai/cli@latest list -q linkedin
-  $ npx @reduck-ai/cli@latest list reduck
-  $ npx @reduck-ai/cli@latest list @myhandle -q scrape
-  $ npx @reduck-ai/cli@latest list myproject --host linkedin.com
-```
-
-<!-- /from -->
-
-### `read`
-
-<!-- from: npx @reduck-ai/cli@latest read --help -->
-
-```text
-Usage: npx @reduck-ai/cli@latest read [options] <script>
-
-Read a saved script's contract (loggedIn + input/output JSON Schemas) — the arg
-names to pass to `run`.
-
-Arguments:
-  script             Script address as printed by `list`:
-                     [<handle>/]<host>/<slug>. Bare host/slug = your own; a
-                     handle prefix (@user or a project like reduck for the
-                     official scripts) = that owner's public script.
-
-Options:
-  --code             Also print the raw script body (the contract — description,
-                     loggedIn, input/output schemas — is always shown).
-  --version-id <id>  Read a specific version instead of the current one (from
-                     list_script_versions).
-  -h, --help         display help for command
-
-Examples:
-  $ npx @reduck-ai/cli@latest read news.ycombinator.com/top
-  $ npx @reduck-ai/cli@latest read reduck/linkedin.com/get_post --code
 ```
 
 <!-- /from -->
@@ -174,19 +104,20 @@ Options:
                       previous one's cookies, page and navigation (not its
                       result). Stops at the first failure. Use it when a script
                       needs the state another leaves behind (sign in, then act).
-  --device <id>       Target a specific registered device (id from
-                      `list_devices`) instead of auto-picking the paired
-                      extension.
+  --device <id>       Target a specific registered device (id from `reduck api
+                      devices`) instead of auto-picking the paired extension.
   --out <dir>         Directory to deliver downloaded files into, under their
                       real names (default: ~/Downloads).
-  --version-id <id>   Run a specific version instead of the current one (from
-                      list_script_versions). Only for single-script runs.
+  --version-id <id>   Run a specific version instead of the current one (id from
+                      `reduck api scripts/<handle>/<host>/<slug>/versions`).
+                      Only for single-script runs.
   -h, --help          display help for command
 
 Runs on your browser through the paired extension, or pass --device <id>
-(see list_devices) to choose a device. Prints the script's result as
-JSON on stdout (pipe it to jq); the run's step trace is read separately, through the
-MCP's read_run_trace({runId}).
+to choose a device. Prints the script's result as JSON on stdout (pipe it
+to jq). Find a script with `reduck api scripts q=<words>`, and the inputs it
+takes with `reduck api scripts/<handle>/<host>/<slug>`. Read the steps of a
+run with `reduck api runs/<run-id>/trace`.
 Repeat --script to run several at once, each on its own browser — stdout is then a
 JSON array, one result per script, in the order given, and one failing does not stop
 the others. Add --sequential to chain them through one browser instead (in order,

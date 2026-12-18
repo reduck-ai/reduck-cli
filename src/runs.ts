@@ -3,6 +3,7 @@
 
 import { extname } from "node:path";
 import type { Run } from "@reduck-ai/sdk";
+import { extractDetail } from "./errors.js";
 
 /** One script of a `run`, as the command line gave it. */
 export interface RunStep {
@@ -95,19 +96,14 @@ export function refusalText(
 	host: string,
 	steps: readonly RunStep[] = []
 ): string {
-	const said = error as
-		| { error?: unknown; variables?: Record<string, string[]>; script?: { host: string; slug: string } }
-		| undefined;
+	const said = error as { error?: unknown; script?: { host: string; slug: string } } | undefined;
 	if (typeof said?.error !== "string")
 		return `${host} answered ${status ?? "nothing"} to the run`;
-	const fields = Object.entries(said.variables ?? {})
-		.flatMap(([field, errors]) => errors.map((message) => `${field}: ${message}`))
-		.join("; ");
 	const missing = said.script;
 	const unnamed =
 		missing !== undefined &&
 		steps.some((s) => s.handle === undefined && s.host === missing.host && s.slug === missing.slug);
-	return `${said.error}${fields ? ` (${fields})` : ""}${
+	return `${extractDetail(said)}${
 		unnamed ? `. If it is an official script, run reduck/${missing.host}/${missing.slug}` : ""
 	}`;
 }

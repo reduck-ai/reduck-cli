@@ -3,11 +3,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { basename, join, dirname, resolve } from "node:path";
+import { basename, join, dirname } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync } from "node:fs";
 import { openAsBlob } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Command, Option } from "commander";
+import { Command } from "commander";
 import semver from "semver";
 import {
 	API_VERSION,
@@ -19,6 +19,7 @@ import {
 	runScripts
 } from "@reduck-ai/sdk";
 import { extraAuthParams, extraHeaders } from "./extra.js";
+import { extractDetail } from "./errors.js";
 import { deliverDownloads } from "./downloads.js";
 import { openBrowser } from "./open.js";
 import { registerFlockCommands, appTarget, put } from "./flock.js";
@@ -36,7 +37,6 @@ import {
 	type RunRow,
 	type RunStep
 } from "./runs.js";
-import { listText, readTexts, tokenScopes, whoamiText, type ListOptions } from "./scripts.js";
 
 function formatError(err: unknown): string {
 	if (err instanceof TypeError && err.message === "fetch failed") {
@@ -689,16 +689,6 @@ async function resourceAuth(resource: string): Promise<Record<string, string>> {
 	return { Authorization: `Bearer ${await getToken(mcpTarget(), resource)}` };
 }
 
-// What a command prints on success, or its error on stderr with exit code 1.
-async function printText(texts: () => Promise<string | string[]>): Promise<void> {
-	try {
-		for (const text of [await texts()].flat()) console.log(text);
-	} catch (e) {
-		console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
-		process.exitCode = 1;
-	}
-}
-
 // On a classified failure: print the verdict (bucket + actionable line) to stderr
 // under the error, and return the two fields to fold into the JSON outcome — so both
 // channels carry it. No-op (and {}) on success or an unclassified error. The actionable
@@ -714,45 +704,22 @@ function reportVerdict(
 	return { errorType: o.errorType, externalMessage: o.externalMessage };
 }
 
-// ── list ──────────────────────────────────────────────────────────────────
-
-async function listCmd(
-	handle: string | undefined,
-	{
-		host,
-		query,
-		visibility,
-		archived = "exclude"
-	}: { host?: string; query?: string; visibility?: string; archived?: string }
-): Promise<void> {
-	const client = await appClient();
-	await printText(() =>
-		listText(client, handle, {
-			host,
-			query,
-			visibility: visibility as ListOptions["visibility"],
-			archived: archived as ListOptions["archived"]
-		})
-	);
-}
-
 // ── run ───────────────────────────────────────────────────────────────────
 
 interface RunOpts {
 	script?: string[];
 	sequential?: boolean;
-	obs?: boolean;
 	out?: string;
 	device?: string;
 	versionId?: string;
 }
 
-// The address grammar `list` prints: [<handle>/]<host>/<slug>. Bare host/slug is
+// A script address: [<handle>/]<host>/<slug>. Bare host/slug is
 // your own script; a handle prefix addresses that owner's public script — "@user"
 // for a user, a bare project handle (e.g. "reduck", the official catalogue) for a
 // project. The handle is carried verbatim (the app decodes it). Host and slug are
 // flat segments, so the segment count alone tells a 2-part own ref from a 3-part
-// owned ref — no marker needed. Shared by `run` and `read`.
+// owned ref — no marker needed.
 function parseScriptAddress(addr: string): { handle?: string; host: string; slug: string } {
 	const parts = addr.split("/");
 	if (parts.length === 3 && parts.every(Boolean)) {
@@ -765,17 +732,6 @@ function parseScriptAddress(addr: string): { handle?: string; host: string; slug
 	}
 	return program.error(
 		"script must be [<handle>/]<host>/<slug>, e.g. reduck/linkedin.com/get_post"
-	);
-}
-
-async function readCmd(
-	script: string,
-	opts: { code?: boolean; versionId?: string }
-): Promise<void> {
-	const { handle, host, slug } = parseScriptAddress(script);
-	const client = await appClient();
-	await printText(() =>
-		readTexts(client, { handle, host, slug, versionId: opts.versionId, code: !!opts.code })
 	);
 }
 
@@ -826,16 +782,6 @@ function assertReadable(step: RunStep, name: string): string {
 }
 
 async function runCmd(opts: RunOpts): Promise<void> {
-	// --obs printed the trace the run response used to carry; a run outside a session
-	// no longer carries one, so the flag has nothing left to print. It stays accepted
-	// (and hidden from help) for one deprecation window: an existing script or CI job
-	// keeps working with a warning instead of dying on "unknown option".
-	if (opts.obs)
-		console.error(
-			"warning: --obs no longer does anything and will be rejected in a future " +
-				"release, so drop it. The step trace is now read separately, with the " +
-				"MCP's read_run_trace({runId}), using the run_id this command prints on stderr."
-		);
 	const steps = parseScriptSteps(opts.script ?? []);
 	if (opts.versionId) {
 		if (steps.length !== 1)
@@ -1131,73 +1077,6 @@ program
 	});
 
 program
-	.command("list")
-	.alias("ls")
-	.argument(
-		"[handle]",
-		'Optional owner scope: "@user" (with @) for a user, or a project handle (without @), e.g. "reduck" for the official scripts. Omit for a cross-owner search.'
-	)
-	.option(
-		"-q, --query <q>",
-		"Search across name, slug, host, description and the input/output schemas. Ranks by relevance."
-	)
-	.option("--host <host>", "Filter by host (e.g. linkedin.com).")
-	.addOption(
-		new Option(
-			"--visibility <visibility>",
-			'Visibility filter: "public" or "private". Omit to show both.'
-		).choices(["public", "private"])
-	)
-	.addOption(
-		new Option(
-			"--archived <filter>",
-			'Archive filter: "exclude" (default) hides archived, "only" shows archived exclusively, "include" shows both.'
-		)
-			.choices(["exclude", "include", "only"])
-			.default("exclude")
-	)
-	.description(
-		"List scripts. Without a handle, searches across your own, your projects', and the official scripts. With a handle, scopes to that owner."
-	)
-	.action(listCmd)
-	.addHelpText(
-		"after",
-		`
-Examples:
-  $ npx @reduck-ai/cli@latest list
-  $ npx @reduck-ai/cli@latest list -q linkedin
-  $ npx @reduck-ai/cli@latest list reduck
-  $ npx @reduck-ai/cli@latest list @myhandle -q scrape
-  $ npx @reduck-ai/cli@latest list myproject --host linkedin.com`
-	);
-
-program
-	.command("read")
-	.argument(
-		"<script>",
-		"Script address as printed by `list`: [<handle>/]<host>/<slug>. Bare host/slug = your own; a handle prefix (@user or a project like reduck for the official scripts) = that owner's public script."
-	)
-	.option(
-		"--code",
-		"Also print the raw script body (the contract — description, loggedIn, input/output schemas — is always shown)."
-	)
-	.option(
-		"--version-id <id>",
-		"Read a specific version instead of the current one (from list_script_versions)."
-	)
-	.description(
-		"Read a saved script's contract (loggedIn + input/output JSON Schemas) — the arg names to pass to `run`."
-	)
-	.action(readCmd)
-	.addHelpText(
-		"after",
-		`
-Examples:
-  $ npx @reduck-ai/cli@latest read news.ycombinator.com/top
-  $ npx @reduck-ai/cli@latest read reduck/linkedin.com/get_post --code`
-	);
-
-program
 	.command("skill")
 	.argument("[name]", "Doc name from the overview index; omit for the overview.")
 	.description("Print Reduck skill docs to stdout. Public: you do not need to sign in.")
@@ -1209,8 +1088,10 @@ program
 		if (!res.ok) {
 			let msg = body;
 			try {
-				msg = (JSON.parse(body) as { error?: string }).error ?? body;
-			} catch {}
+				msg = extractDetail(JSON.parse(body));
+			} catch {
+				// not the JSON envelope: the text itself is the message
+			}
 			console.error(`error: ${msg}`);
 			process.exitCode = 1;
 			return;
@@ -1224,16 +1105,6 @@ Examples:
   $ npx @reduck-ai/cli@latest skill
   $ npx @reduck-ai/cli@latest skill authoring_scripts`
 	);
-
-program
-	.command("whoami")
-	.description("Show which Reduck account the CLI is authenticated as.")
-	.action(async () => {
-		const client = await appClient();
-		await printText(async () =>
-			whoamiText(client, tokenScopes(await resourceAuth(appTarget())))
-		);
-	});
 
 program
 	.command("run")
@@ -1252,7 +1123,7 @@ program
 	)
 	.option(
 		"--device <id>",
-		"Target a specific registered device (id from `list_devices`) instead of auto-picking the paired extension."
+		"Target a specific registered device (id from `reduck api devices`) instead of auto-picking the paired extension."
 	)
 	.option(
 		"--out <dir>",
@@ -1260,19 +1131,17 @@ program
 	)
 	.option(
 		"--version-id <id>",
-		"Run a specific version instead of the current one (from list_script_versions). Only for single-script runs."
+		"Run a specific version instead of the current one (id from `reduck api scripts/<handle>/<host>/<slug>/versions`). Only for single-script runs."
 	)
-	// Deprecated and undocumented: accepted so an existing caller warns instead of
-	// failing, hidden so nothing points a new one at it. See runCmd.
-	.addOption(new Option("--obs", "Deprecated, ignored.").hideHelp())
 	.action(runCmd)
 	.addHelpText(
 		"after",
 		`
 Runs on your browser through the paired extension, or pass --device <id>
-(see list_devices) to choose a device. Prints the script's result as
-JSON on stdout (pipe it to jq); the run's step trace is read separately, through the
-MCP's read_run_trace({runId}).
+to choose a device. Prints the script's result as JSON on stdout (pipe it
+to jq). Find a script with \`reduck api scripts q=<words>\`, and the inputs it
+takes with \`reduck api scripts/<handle>/<host>/<slug>\`. Read the steps of a
+run with \`reduck api runs/<run-id>/trace\`.
 Repeat --script to run several at once, each on its own browser — stdout is then a
 JSON array, one result per script, in the order given, and one failing does not stop
 the others. Add --sequential to chain them through one browser instead (in order,

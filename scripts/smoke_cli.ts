@@ -1,5 +1,5 @@
 // Live CLI smoke through the built binary, with your own account:
-// whoami, then list (the probe is listed), then run the probe.
+// `api me`, then `api scripts` (the probe is listed), then run the probe.
 //
 //   pnpm build && node dist/index.js login
 //   PROBE=<host>/<slug> EXPECT=<substring> pnpm smoke:cli
@@ -51,24 +51,27 @@ async function cli(args: string[]): Promise<{ out: string; code: number }> {
 console.log(`target: ${MCP_URL}  probe: ${PROBE}`);
 
 console.log(
-	"1. GIVEN a one-time login for this origin  WHEN whoami runs  THEN the stored token authenticates you (refreshing silently if stale)"
+	"1. GIVEN a one-time login for this origin  WHEN api me runs  THEN the stored token authenticates you (refreshing silently if stale)"
 );
-const who = await cli(["whoami"]);
-if (who.out.includes("Not authenticated"))
+const who = await cli(["api", "me"]);
+if (/not authenticated/i.test(who.out))
 	throw new Error(
 		`No token for ${MCP_URL}. Run: REDUCK_MCP_URL=${MCP_URL} node dist/index.js login`
 	);
-expect("whoami succeeds", who.code === 0 && who.out.includes("—"));
+expect("api me succeeds", who.code === 0 && who.out.includes('"email"'));
 
 console.log(
-	"2. GIVEN the probe exists  WHEN list runs  THEN it appears"
+	"2. GIVEN the probe exists  WHEN api scripts runs  THEN it appears"
 );
-// PROBE is [<handle>/]<host>/<slug>, as `list` prints it.
+// PROBE is [<handle>/]<host>/<slug>, a script address.
 const parts = PROBE.split("/");
-const probeHost = parts[parts.length - 2];
-const probeHandle = parts.length > 2 ? [parts[0]] : [];
-const list = await cli(["list", ...probeHandle, "--host", probeHost]);
-expect(`list shows ${PROBE}`, list.code === 0 && list.out.includes(PROBE));
+const [probeHost, probeSlug] = parts.slice(-2);
+const route = parts.length > 2 ? `scripts/${parts[0]}` : "scripts";
+const list = await cli(["api", route, `host=${probeHost}`]);
+expect(
+	`api scripts shows ${PROBE}`,
+	list.code === 0 && list.out.includes(`"slug": "${probeSlug}"`)
+);
 
 console.log(
 	"3. GIVEN the probe  WHEN run executes it  THEN EXPECT lands on stdout, exit 0"
