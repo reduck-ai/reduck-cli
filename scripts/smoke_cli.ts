@@ -3,14 +3,14 @@
 //
 //   pnpm build && node dist/index.js login
 //   PROBE=<host>/<slug> EXPECT=<substring> pnpm smoke:cli
-//   REDUCK_MCP_URL=<mcp-url> PROBE=... EXPECT=... pnpm smoke:cli
+//   REDUCK_APP_URL=<app-url> REDUCK_MCP_URL=<mcp-url> PROBE=... EXPECT=... pnpm smoke:cli
 //
 // PROBE is required: [<handle>/]<host>/<slug> of a script your account can list and run, ideally one whose
 // output does not depend on a website changing. EXPECT is a substring of its
-// output (default "1"). A failure then points at the pipe (token, MCP,
+// output (default "1"). A failure then points at the pipe (token, app,
 // browser, validation) and not at the website.
 //
-// The run uses your default browser: a paired device, or a cloud browser.
+// The run uses your paired extension, so one must be paired to your account.
 // Read-only against your credentials: it never logs out and never forces a
 // refresh, because a rotation could invalidate the stored refresh token.
 // REDUCK_CONFIG passes through to the spawned binary, to test as another

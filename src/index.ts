@@ -3,18 +3,38 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { join, dirname, resolve } from "node:path";
+import { basename, join, dirname, resolve } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, statSync } from "node:fs";
 import { openAsBlob } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
 import semver from "semver";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+	createReduckClient,
+	createRunFile,
+	getRun,
+	listRuns,
+	runScript,
+	runScripts
+} from "@reduck-ai/sdk";
 import { extraAuthParams, extraHeaders } from "./extra.js";
 import { deliverDownloads } from "./downloads.js";
 import { openBrowser } from "./open.js";
-import { registerFlockCommands, appTarget } from "./flock.js";
+import { registerFlockCommands, appTarget, put } from "./flock.js";
+import {
+	apiStep,
+	batchOutcomes,
+	batchOver,
+	finished,
+	inScriptOrder,
+	mimeFor,
+	outcomeOf,
+	refusalText,
+	type RunOutcome,
+	type RunRow,
+	type RunStep
+} from "./runs.js";
+import { listText, readTexts, tokenScopes, whoamiText, type ListOptions } from "./scripts.js";
 
 function formatError(err: unknown): string {
 	if (err instanceof TypeError && err.message === "fetch failed") {
@@ -653,42 +673,10 @@ async function getToken(mcpUrl: string, resource = new URL(mcpUrl).origin): Prom
 	return token;
 }
 
-// ── MCP client ──────────────────────────────────────────────────────────────
+// ── Credentials ─────────────────────────────────────────────────────────────
 
-type RunOutcome = {
-	result?: unknown;
-	error?: string;
-	runId?: string;
-	// The run envelope's discriminant: completed | failed | queued | running.
-	// queued/running mean the run outlived the tool call's wait and continues
-	// server-side — poll read_run_results after retryAfterMs.
-	status?: string;
-	retryAfterMs?: number;
-	// On a classified failure: the bucket (script/user/internal) + the actionable
-	// user-facing line. Both empty on success or an unclassified error.
-	errorType?: string;
-	externalMessage?: string;
-};
-// A single run carries result/error/runId directly; several --script carry one
-// outcome per script under `runs`, plus `batchId` — the batch's own id (never any
-// run's), which polls every script in one call. Both doors answer with this same
-// envelope, which is what lets the poll-and-render tail below serve either.
-type Envelope = RunOutcome & {
-	runs?: RunOutcome[];
-	totalSteps?: number;
-	batchId?: string;
-};
-
-type ToolResult = {
-	content?: { type: string; text?: string }[];
-	structuredContent?: Envelope;
-	isError?: boolean;
-};
-
-// Resolve the MCP target + its auth header. Done up front so commands fail fast
-// on missing auth before any expensive work.
-// An API key (REDUCK_API_KEY) short-circuits OAuth entirely — the server accepts
-// it as x-api-key on both the MCP door and POST /run.
+// An API key (REDUCK_API_KEY) short-circuits OAuth entirely — the MCP and the app
+// both accept it as x-api-key.
 // The credential for one resource. An access token names the single resource it was issued
 // for, so which resource is asked for here is the whole difference between the header the MCP
 // accepts and the one the app accepts; both are minted from the same refresh token, so naming
@@ -699,42 +687,14 @@ async function resourceAuth(resource: string): Promise<Record<string, string>> {
 	return { Authorization: `Bearer ${await getToken(mcpTarget(), resource)}` };
 }
 
-async function mcpAuth(): Promise<{ url: string; headers: Record<string, string> }> {
-	const url = mcpTarget();
-	return { url, headers: await resourceAuth(url) };
-}
-
-async function callMcp(
-	target: { url: string; headers: Record<string, string> },
-	name: string,
-	args: Record<string, unknown>
-): Promise<ToolResult> {
-	const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-		requestInit: { headers: target.headers }
-	});
-	const client = new Client({ name: "reduck-cli", version: VERSION });
-	await client.connect(transport);
+// What a command prints on success, or its error on stderr with exit code 1.
+async function printText(texts: () => Promise<string | string[]>): Promise<void> {
 	try {
-		// The MCP gates every tool behind a once-per-session read_docs; honor that
-		// handshake before the real call (skipping it when the call *is* read_docs).
-		if (name !== "read_docs") await client.callTool({ name: "read_docs", arguments: {} });
-		// A run legitimately outlives the SDK's 60s default (cold browser spawn,
-		// heavy scrape) — the client must not abort a healthy in-flight run. Raise
-		// the per-request deadline; resetTimeoutOnProgress lets server progress
-		// notifications (when run_script emits them) extend it up to maxTotalTimeout.
-		const opts = { timeout: 180_000, resetTimeoutOnProgress: true, maxTotalTimeout: 600_000 };
-		return (await client.callTool({ name, arguments: args }, undefined, opts)) as ToolResult;
-	} finally {
-		// One-shot: a CLI command owns its MCP session for exactly that command.
-		// End the MCP session so the server releases its browser.
-		await transport.terminateSession().catch(() => {});
-		await client.close().catch(() => {});
+		for (const text of [await texts()].flat()) console.log(text);
+	} catch (e) {
+		console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
+		process.exitCode = 1;
 	}
-}
-
-function printResult(result: ToolResult): void {
-	for (const part of result.content ?? []) if (part.type === "text") console.log(part.text);
-	if (result.isError) process.exitCode = 1;
 }
 
 // On a classified failure: print the verdict (bucket + actionable line) to stderr
@@ -763,13 +723,13 @@ async function listCmd(
 		archived = "exclude"
 	}: { host?: string; query?: string; visibility?: string; archived?: string }
 ): Promise<void> {
-	printResult(
-		await callMcp(await mcpAuth(), "list_scripts", {
-			...(handle && { handle }),
-			...(query && { q: query }),
-			...(host && { host }),
-			...(visibility && { visibility }),
-			archived
+	const client = await appClient();
+	await printText(() =>
+		listText(client, handle, {
+			host,
+			query,
+			visibility: visibility as ListOptions["visibility"],
+			archived: archived as ListOptions["archived"]
 		})
 	);
 }
@@ -783,17 +743,6 @@ interface RunOpts {
 	out?: string;
 	device?: string;
 	versionId?: string;
-}
-
-interface RunStep {
-	handle?: string;
-	host: string;
-	slug: string;
-	args: Record<string, unknown>;
-	versionId?: string;
-	// File inputs for this step: declared target filename → local source path.
-	// Bound via `file:<name>=<path>` tokens after the step's --script address.
-	files: Record<string, string>;
 }
 
 // The address grammar `list` prints: [<handle>/]<host>/<slug>. Bare host/slug is
@@ -822,14 +771,9 @@ async function readCmd(
 	opts: { code?: boolean; versionId?: string }
 ): Promise<void> {
 	const { handle, host, slug } = parseScriptAddress(script);
-	printResult(
-		await callMcp(await mcpAuth(), "read_script", {
-			host,
-			slug,
-			handle,
-			includeScript: !!opts.code,
-			...(opts.versionId ? { version_id: opts.versionId } : {})
-		})
+	const client = await appClient();
+	await printText(() =>
+		readTexts(client, { handle, host, slug, versionId: opts.versionId, code: !!opts.code })
 	);
 }
 
@@ -897,194 +841,209 @@ async function runCmd(opts: RunOpts): Promise<void> {
 		steps[0].versionId = opts.versionId;
 	}
 
-	const target = await mcpAuth(); // fail fast on missing auth
-
-	// The device lives behind the Browser Provider, and the MCP resolves it
-	// (auto-picks the single online device, or the one named by --device).
-	// A run with no online device fails clean server-side.
-
 	if (opts.sequential && steps.length < 2)
 		return program.error(
 			"--sequential needs at least two --script (there is nothing to order)"
 		);
+	// Before any upload, so a wrong path costs no request.
+	for (const step of steps) for (const name of Object.keys(step.files)) assertReadable(step, name);
 
-	// One --script → the single-script request (and a single result, exactly as before);
+	await appClient(); // fail fast on missing auth
+
+	// One --script → the single-script request (and a single result);
 	// two or more → each on its own browser, all at once, unless --sequential chains them
 	// through one browser in order (fail-fast).
 	const single = steps.length === 1 ? steps[0] : null;
-	await runViaMcp(target, steps, single, opts);
+	await runViaApp(steps, single, opts);
 }
 
-// Start a run whose steps bind file inputs, by POSTing the bytes to the REST door.
-//
-// This is the only command that leaves the MCP transport, and only because JSON-RPC has
-// nowhere to put a 50 MB file: the tool call would have to base64 it into the params,
-// inflating it by a third and holding it all in memory on both ends. The multipart door
-// streams each part instead.
-//
-// The response is the same envelope the tool returns — 200 when the run already settled,
-// 202 with a handle when it outlived the wait — so the caller polls and renders it
-// through exactly the same path as a file-less run.
-async function startRunWithFiles(
-	target: { url: string; headers: Record<string, string> },
-	steps: RunStep[],
-	spec: Record<string, unknown>
-): Promise<Envelope> {
-	// The two doors disagree about what "no browser named" means: run_script auto-picks a
-	// device, POST /run uses a cloud browser when none is named, and its `browser` field is device-only so there is no value meaning "auto-pick".
-	// Left alone, moving a file run to this door would silently move it off the user's
-	// own browser and onto a billable one. `reduck run` is a device tool, so name one.
-	// --device (already in `spec` as deviceId) wins; otherwise the paired extension, which
-	// is what this command's help has always promised.
-	const form = new FormData();
-	form.append("spec", JSON.stringify(spec.deviceId ? spec : { ...spec, browser: "extension" }));
-	for (const [i, step] of steps.entries())
-		for (const name of Object.keys(step.files))
-			// openAsBlob keeps the file on disk and lets fetch stream it, so the CLI never
-			// holds the bytes in memory either. The part name is <step>:<target filename>,
-			// which is how the server knows which step declared it.
-			form.append(`${i}:${name}`, await openAsBlob(assertReadable(step, name)), name);
+// ── App runs ────────────────────────────────────────────────────────────────
+// `run` goes to the app's run routes, through @reduck-ai/sdk. A file input is uploaded to the
+// app first (POST /api/runs/files, then a PUT of its bytes), and the run names it by its id.
 
-	// fetch collapses every transport failure into the message "fetch failed" and hides
-	// the real one on `cause` — useless for a user staring at a failed upload, so unwrap it.
-	let res: Response;
-	try {
-		res = await fetch(new URL("/run", target.url), {
-			method: "POST",
-			// Content-Type is deliberately absent: fetch derives it from the FormData,
-			// including the multipart boundary, and setting it by hand would drop that.
-			headers: target.headers,
-			body: form
-		});
-	} catch (e) {
-		const cause = (e as { cause?: unknown }).cause;
-		const detail = cause instanceof Error ? cause.message : cause ? String(cause) : "";
-		throw new Error(
-			`could not upload to ${new URL("/run", target.url)}: ${
-				e instanceof Error ? e.message : String(e)
-			}${detail ? ` (${detail})` : ""}`
-		);
-	}
-	const text = await res.text();
-	let body: unknown;
-	try {
-		body = JSON.parse(text);
-	} catch {
-		throw new Error(`run failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
-	}
-	// 200 = settled, 202 = still running and pollable. Anything else carries {error}.
-	if (!res.ok && res.status !== 202)
-		throw new Error((body as { error?: string }).error ?? `run failed (HTTP ${res.status})`);
-	return body as Envelope;
+async function appClient() {
+	return createReduckClient({
+		baseUrl: appTarget(),
+		headers: {
+			...(await resourceAuth(appTarget())),
+			...extraHeaders(),
+			// The app labels the runs it starts by this prefix as the CLI's.
+			"User-Agent": `reduck-cli/${VERSION}`
+		}
+	});
 }
 
-async function runViaMcp(
-	target: { url: string; headers: Record<string, string> },
+type AppClient = Awaited<ReturnType<typeof appClient>>;
+
+const appHost = (): string => new URL(appTarget()).host;
+
+// The longest wait the app's run routes take. Held near it, the command keeps its blocking
+// feel; a run that outlives it continues server-side and is read again below.
+const RUN_WAIT_SECONDS = 55;
+// The pause between two reads of a run that has not ended, when the app gives no Retry-After.
+const RUN_POLL_MS = 10_000;
+
+const pollDelay = (response: Response | undefined): number => {
+	const seconds = Number(response?.headers.get("retry-after"));
+	return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RUN_POLL_MS;
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// The bytes go to storage through the URL the app signs, never through the app, whose requests
+// take 4.5 MB at most. The PUT sends only the headers the app gave: the URL is signed, and a
+// credential header such as x-api-key would go with the request to the storage host.
+async function uploadRunFile(client: AppClient, step: RunStep, name: string): Promise<string> {
+	const path = step.files[name];
+	const what = `file:${name} (${step.host}/${step.slug})`;
+	const { data, error, response } = await createRunFile({
+		client,
+		body: { name: basename(path), size: statSync(path).size, mime: mimeFor(path) }
+	});
+	if (!data) throw new Error(`${what}: ${refusalText(error, response?.status, appHost())}`);
+	const res = await put(data.upload_url, {
+		method: "PUT",
+		headers: data.upload_headers,
+		// openAsBlob keeps the file on disk and lets fetch stream it, so the CLI never holds
+		// the bytes in memory.
+		body: await openAsBlob(path)
+	}).catch((e: Error) => {
+		throw new Error(`${what}: ${e.message}`);
+	});
+	if (!res.ok) throw new Error(`${what}: the upload got ${res.status} ${res.statusText}`);
+	return data.file_id;
+}
+
+type Started =
+	| { run: RunRow; pollMs: number }
+	| { batchId: string; runs: RunRow[]; pollMs: number };
+
+async function startRuns(
+	client: AppClient,
 	steps: RunStep[],
 	single: RunStep | null,
 	opts: RunOpts
-): Promise<void> {
-	// A step never names a file here. When bytes are bound they ride the request and
-	// POST /run attaches each part to its step server-side, from the parts it actually
-	// received — a path in the spec would be both redundant and a claim about a
-	// filesystem the server may not share.
-	const uploading = steps.some((s) => Object.keys(s.files).length);
-	const toMcpStep = (s: RunStep) => ({
-		host: s.host,
-		slug: s.slug,
-		handle: s.handle,
-		args: s.args,
-		...(s.versionId ? { version_id: s.versionId } : {})
-	});
-	// Same run params either way — only the door differs, and only because one of them
-	// can carry bytes.
-	const spec = {
-		// A script ref and its args are one object, under `script` for a single run or as
-		// an entry of `scripts` for several — never spread across the run's own params.
-		...(single ? { script: toMcpStep(single) } : { scripts: steps.map(toMcpStep) }),
-		// Chain the scripts through one browser instead of giving each its own. The MCP accepts
-		// it but leaves it out of its tool schema on purpose: the CLI is a human surface, so it
-		// names the flag.
-		...(opts.sequential ? { sequential: true } : {}),
-		// --device targets a specific registered device (omit to auto-pick the single
-		// online one).
-		...(opts.device ? { deviceId: opts.device } : {}),
-		// Hold the call near the server's wait cap to keep the blocking CLI feel; a run
-		// that outlives it detaches and is polled below.
-		waitForSeconds: 55
-	};
-
-	const outDir = opts.out ?? join(homedir(), "Downloads");
-	let sc: Envelope | undefined;
-
-	// A run that binds files uploads their BYTES, which the JSON-RPC tool call cannot
-	// carry — so it goes through the REST door's multipart form instead. That is the
-	// whole reason for the second transport, and it is what lets a file input run on a
-	// cloud browser at all: the bytes travel to the run, rather than the run being told
-	// to find a file on a machine it has no access to.
-	if (uploading) {
-		try {
-			sc = await startRunWithFiles(target, steps, spec);
-		} catch (e) {
-			console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
-			process.exitCode = 1;
-			return;
-		}
-	} else {
-		const result = await callMcp(target, "run_script", spec);
-		sc = result.structuredContent;
-		// A thrown tool error (bad request, no device, …) carries its message in content
-		// and has no structuredContent — surface it the same way for both forms.
-		if (result.isError && !sc) {
-			const msg = (result.content ?? []).find((p) => p.type === "text")?.text ?? "run failed";
-			console.error(`error: ${msg}`);
-			process.exitCode = 1;
-			return;
-		}
+): Promise<Started> {
+	const fileIds: Record<string, string>[] = [];
+	for (const step of steps) {
+		const ids: Record<string, string> = {};
+		for (const name of Object.keys(step.files))
+			ids[name] = await uploadRunFile(client, step, name);
+		fileIds.push(ids);
 	}
-
-	// The run outlived the wait (device at its concurrency budget, or just slow) and
-	// continues server-side — poll read_run_results until the envelope is terminal. A
-	// batch is polled by its own `batchId` (which reports every script) and a lone run by
-	// its `runId`: the two are different ids and different parameters, so a run id never
-	// answers for a batch or the other way round.
-	for (;;) {
-		if (sc?.status !== "queued" && sc?.status !== "running") break;
-		const poll = sc.batchId ? { batchId: sc.batchId } : sc.runId ? { runId: sc.runId } : null;
-		if (!poll) break;
-		console.error(
-			`${sc.status}… (${sc.batchId ? "batch_id" : "run_id"}: ${Object.values(poll)[0]})`
-		);
-		await new Promise((r) => setTimeout(r, sc?.retryAfterMs ?? 10_000));
-		const polled = await callMcp(target, "read_run_results", poll);
-		sc = (polled.structuredContent as typeof sc) ?? sc;
-	}
+	// With no browser named, the app runs on a cloud browser. `reduck run` runs on the user's own
+	// browser, so it names one: the device given with --device, else the paired extension.
+	const target = opts.device ? { device_id: opts.device } : { browser: "device" as const };
 
 	if (single) {
+		const { handle, host, slug, ...step } = apiStep(single, fileIds[0]);
+		const { data, error, response } = await runScript({
+			client,
+			path: { handle, host, slug },
+			body: { ...step, ...target, wait_seconds: RUN_WAIT_SECONDS }
+		});
+		if (!data) {
+			// Arguments the script refuses still make a run, which the refusal names.
+			const runId = (error as { run_id?: string } | undefined)?.run_id;
+			if (runId) console.error(`run_id: ${runId}`);
+			throw new Error(refusalText(error, response?.status, appHost(), steps));
+		}
+		return { run: data, pollMs: pollDelay(response) };
+	}
+
+	const { data, error, response } = await runScripts({
+		client,
+		body: {
+			scripts: steps.map((step, i) => apiStep(step, fileIds[i])),
+			...(opts.sequential ? { sequential: true } : {}),
+			...target,
+			wait_seconds: RUN_WAIT_SECONDS
+		}
+	});
+	if (!data) throw new Error(refusalText(error, response?.status, appHost(), steps));
+	return { batchId: data.batch_id, runs: inScriptOrder(data.runs), pollMs: pollDelay(response) };
+}
+
+async function readRun(runId: string): Promise<RunRow> {
+	const { data, error, response } = await getRun({
+		client: await appClient(),
+		path: { run_id: runId }
+	});
+	if (!data)
+		throw new Error(`${refusalText(error, response?.status, appHost())} (run_id: ${runId})`);
+	return data;
+}
+
+// No batch has more than 20 runs (the app's limit): one page holds them all.
+async function readBatch(batchId: string): Promise<RunRow[]> {
+	const { data, error, response } = await listRuns({
+		client: await appClient(),
+		query: { batch_id: batchId, page_size: 100 }
+	});
+	if (!data)
+		throw new Error(`${refusalText(error, response?.status, appHost())} (batch_id: ${batchId})`);
+	return inScriptOrder(data.data);
+}
+
+async function runViaApp(steps: RunStep[], single: RunStep | null, opts: RunOpts): Promise<void> {
+	const outDir = opts.out ?? join(homedir(), "Downloads");
+	let started: Started;
+	try {
+		started = await startRuns(await appClient(), steps, single, opts);
+	} catch (e) {
+		console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
+		process.exitCode = 1;
+		return;
+	}
+
+	// A run that outlived the wait (device at its concurrency budget, or just slow) continues
+	// server-side: read it again until it ends. A batch is read by its own id, which answers for
+	// every script, and a lone run by its run id: a run id never answers for a batch.
+	if ("run" in started) {
+		let run = started.run;
+		while (!finished(run)) {
+			console.error(`${run.status}… (run_id: ${run.id})`);
+			await sleep(started.pollMs);
+			run = await readRun(run.id);
+		}
+		const outcome = outcomeOf(run);
 		// Meta channel: the run id, on stderr so stdout
 		// stays pure JSON. Printed regardless of outcome — a failed run is still tracked.
-		if (sc?.runId) console.error(`run_id: ${sc.runId}`);
-		if (sc?.error !== undefined) {
-			console.error(`error: ${sc.error}`);
-			reportVerdict(sc);
+		console.error(`run_id: ${run.id}`);
+		if (outcome.error !== undefined) {
+			console.error(`error: ${outcome.error}`);
+			reportVerdict(outcome);
 			process.exitCode = 1;
-		} else if (sc && sc.result !== undefined) {
+		} else if (outcome.result !== undefined) {
 			// Consummate any download envelope: move artifacts out of the local downloads
 			// folder to --out (default: ~/Downloads) under their real names, and print the result with
 			// `path` rewritten to where the file actually landed.
-			console.log(JSON.stringify(await deliverDownloads(sc.result, outDir), null, 2));
+			console.log(JSON.stringify(await deliverDownloads(outcome.result, outDir), null, 2));
 		}
 		return;
+	}
+
+	let runs = started.runs;
+	while (!batchOver(runs, steps.length)) {
+		// Running while any script runs, even if others wait: a member that waits is not the
+		// batch's whole state.
+		const phase =
+			runs.some((r) => r.status === "running") || !runs.some((r) => r.status === "queued")
+				? "running"
+				: "queued";
+		console.error(`${phase}… (batch_id: ${started.batchId})`);
+		await sleep(started.pollMs);
+		runs = await readBatch(started.batchId);
 	}
 
 	// Several scripts: one outcome per script, in the order given — always one each, with
 	// --sequential reporting the ones after a failure as never having run. Run ids and
 	// per-script errors go to stderr (tagged with the script), the results to stdout.
-	const runs = sc?.runs ?? [];
+	const outcomes = batchOutcomes(runs, steps.length);
 	const delivered: unknown[] = [];
 	let failed = false;
-	for (let i = 0; i < runs.length; i++) {
-		const r = runs[i];
+	for (let i = 0; i < outcomes.length; i++) {
+		const r = outcomes[i];
 		const ref = `${steps[i].host}/${steps[i].slug}`;
 		if (r.runId) console.error(`run_id[${ref}]: ${r.runId}`);
 		if (r.error !== undefined) {
@@ -1103,7 +1062,7 @@ async function runViaMcp(
 
 const program = new Command()
 	.name("npx @reduck-ai/cli@latest")
-	.description("Run Reduck scripts against your browser, via the Reduck MCP.")
+	.description("Run Reduck scripts against your browser.")
 	.version(VERSION);
 
 // A hidden command runs when typed but is absent from this listing, so a reader who has not been
@@ -1223,7 +1182,7 @@ program
 		"Read a specific version instead of the current one (from list_script_versions)."
 	)
 	.description(
-		"Read a saved script's contract (loggedIn + input/output JSON Schemas) via the MCP's read_script — the arg names to pass to `run`."
+		"Read a saved script's contract (loggedIn + input/output JSON Schemas) — the arg names to pass to `run`."
 	)
 	.action(readCmd)
 	.addHelpText(
@@ -1265,16 +1224,21 @@ Examples:
 program
 	.command("whoami")
 	.description("Show which Reduck account the CLI is authenticated as.")
-	.action(async () => printResult(await callMcp(await mcpAuth(), "whoami", {})));
+	.action(async () => {
+		const client = await appClient();
+		await printText(async () =>
+			whoamiText(client, tokenScopes(await resourceAuth(appTarget())))
+		);
+	});
 
 program
 	.command("run")
 	.description(
-		"Run one or more saved scripts via the MCP's run_script — on your browser, via the paired extension. Repeat --script to run several at once, each on its own browser."
+		"Run one or more saved scripts on your browser, through the paired extension. Repeat --script to run several at once, each on its own browser."
 	)
 	.option(
 		"--script <addr...>",
-		"A script to run: its address ([<handle>/]<host>/<slug>) followed by its key=value args, e.g. `--script linkedin.com/get_post url=… max=5`. Bare addr = your own; a handle prefix (@user, or a project like reduck for the official scripts) = that owner's public script. Arg values are coerced to the script's type: plain `siret=913…` stays a string, pass JSON for arrays/objects (`ids=[1,2]`). Bind a file input with `file:<input>=<path>` (e.g. `file:attachment=./banner.png`). The file is uploaded with the run, and the page gets it under the input's name, so pass the script's own name input if it has one (send_email: attachmentName). Repeat --script to run several at once, each on its own browser (see --sequential to chain them instead).",
+		"A script to run: its address ([<handle>/]<host>/<slug>) followed by its key=value args, e.g. `--script linkedin.com/get_post url=… max=5`. Bare addr = your own; a handle prefix (@user, or a project like reduck for the official scripts) = that owner's public script. Arg values are coerced to the script's type: plain `siret=913…` stays a string, pass JSON for arrays/objects (`ids=[1,2]`). Bind a file input with `file:<input>=<path>` (e.g. `file:attachment=./banner.png`). The file, up to 50 MB, is uploaded before the run, and the page gets it under the input's name, so pass the script's own name input if it has one (send_email: attachmentName). Repeat --script to run several at once, each on its own browser (see --sequential to chain them instead).",
 		(val: string, prev: string[]) => [...prev, val],
 		[]
 	)
@@ -1301,8 +1265,8 @@ program
 	.addHelpText(
 		"after",
 		`
-Runs on your browser via the paired extension — the MCP auto-picks it,
-or pass --device <id> (see list_devices) to choose. Prints the script's result as
+Runs on your browser through the paired extension, or pass --device <id>
+(see list_devices) to choose a device. Prints the script's result as
 JSON on stdout (pipe it to jq); the run's step trace is read separately, through the
 MCP's read_run_trace({runId}).
 Repeat --script to run several at once, each on its own browser — stdout is then a
@@ -1310,7 +1274,7 @@ JSON array, one result per script, in the order given, and one failing does not 
 the others. Add --sequential to chain them through one browser instead (in order,
 stopping at the first failure — the rest then report that they never ran, so the array
 still has one entry per script). Exit code 0 iff every script succeeded. Set
-REDUCK_MCP_URL to use another MCP server, and run
+REDUCK_APP_URL and REDUCK_MCP_URL to use another Reduck server, and run
 \`npx @reduck-ai/cli@latest login\` once per server.
 
 Examples:
@@ -1320,7 +1284,7 @@ Examples:
   $ npx @reduck-ai/cli@latest run --script reduck/mail.google.com/send_email to=me@example.com subject=Hi attachmentName=banner.png file:attachment=./banner.png   # file input
   $ npx @reduck-ai/cli@latest run --script site.com/a --script site.com/b   # both at once, a browser each
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
-  $ REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title`
+  $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title`
 	);
 
 // `reduck flock …` — deploy a folder as a hosted app and operate it afterwards. It speaks to

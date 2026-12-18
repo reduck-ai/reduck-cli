@@ -322,7 +322,7 @@ async function reach(url: string, init?: RequestInit): Promise<Response> {
  * storage's answer and is returned at once. The waits are 1 s, 2 s, 4 s: a reset from a home
  * connection clears in seconds, and the link stays valid for the whole upload window.
  */
-async function put(url: string, init: RequestInit, tries = 4): Promise<Response> {
+export async function put(url: string, init: RequestInit, tries = 4): Promise<Response> {
 	for (let attempt = 1; ; attempt++) {
 		try {
 			const res = await reach(url, init);
