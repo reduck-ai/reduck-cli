@@ -44,27 +44,32 @@ Usage: npx @reduck-ai/cli@latest [options] [command]
 Run Reduck scripts against your browser.
 
 Options:
-  -V, --version               output the version number
-  -h, --help                  display help for command
+  -V, --version                     output the version number
+  -h, --help                        display help for command
 
 Commands:
-  login                       Authenticate against the Reduck MCP (OAuth2 PKCE).
-  logout                      Revoke and remove saved credentials for the active
-                              MCP target.
-  list|ls [options] [handle]  List scripts. Without a handle, searches across
-                              your own, your projects', and the official
-                              scripts. With a handle, scopes to that owner.
-  read [options] <script>     Read a saved script's contract (loggedIn +
-                              input/output JSON Schemas) — the arg names to pass
-                              to `run`.
-  skill [name]                Print Reduck skill docs to stdout. Public: you do
-                              not need to sign in.
-  whoami                      Show which Reduck account the CLI is authenticated
-                              as.
-  run [options]               Run one or more saved scripts on your browser,
-                              through the paired extension. Repeat --script to
-                              run several at once, each on its own browser.
-  help [command]              display help for command
+  login                             Authenticate against the Reduck MCP (OAuth2
+                                    PKCE).
+  logout                            Revoke and remove saved credentials for the
+                                    active MCP target.
+  list|ls [options] [handle]        List scripts. Without a handle, searches
+                                    across your own, your projects', and the
+                                    official scripts. With a handle, scopes to
+                                    that owner.
+  read [options] <script>           Read a saved script's contract (loggedIn +
+                                    input/output JSON Schemas) — the arg names
+                                    to pass to `run`.
+  skill [name]                      Print Reduck skill docs to stdout. Public:
+                                    you do not need to sign in.
+  whoami                            Show which Reduck account the CLI is
+                                    authenticated as.
+  run [options]                     Run one or more saved scripts on your
+                                    browser, through the paired extension.
+                                    Repeat --script to run several at once, each
+                                    on its own browser.
+  api [options] [path] [fields...]  Call a route of the Reduck API as your
+                                    account and print the response.
+  help [command]                    display help for command
 
 Some commands are experimental and hidden from this list. Set REDUCK_EXPERIMENTAL=1 to show them.
 ```
@@ -198,6 +203,44 @@ Examples:
   $ npx @reduck-ai/cli@latest run --script site.com/a --script site.com/b   # both at once, a browser each
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
   $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title
+```
+
+<!-- /from -->
+
+### `api`
+
+<!-- from: npx @reduck-ai/cli@latest api --help -->
+
+```text
+Usage: npx @reduck-ai/cli@latest api [options] [path] [fields...]
+
+Call a route of the Reduck API as your account and print the response.
+
+Arguments:
+  path                   The route, such as /api/me or runs/<id>/logs. Omit it
+                         to list the routes.
+  fields                 key=value (a string) or key:=json (a JSON value).
+
+Options:
+  -X, --method <method>  GET, POST, PUT, PATCH or DELETE. Default: GET, or POST
+                         with --input.
+  --input <file>         Send the JSON body in this file. Use - for stdin.
+  -H, --header <header>  Add a header, "Name: value". Repeat it to add more.
+  -h, --help             display help for command
+
+The fields of a GET or a DELETE go into the query. The fields of another
+method make a JSON object body. The response body goes to stdout, as
+indented JSON when it is JSON. On an HTTP error, the command writes the
+error to stderr and exits with code 1. The requests use the API version of
+this CLI. To use another API version, add -H "Reduck-Version: <date>".
+
+Examples:
+  $ npx @reduck-ai/cli@latest api                     # list the routes
+  $ npx @reduck-ai/cli@latest api /api/me
+  $ npx @reduck-ai/cli@latest api runs page_size:=5
+  $ npx @reduck-ai/cli@latest api runs/<run-id>/logs
+  $ npx @reduck-ai/cli@latest api -X PATCH devices/<device-id> name=Laptop
+  $ npx @reduck-ai/cli@latest api -X POST connectors/profiles --input profile.json
 ```
 
 <!-- /from -->

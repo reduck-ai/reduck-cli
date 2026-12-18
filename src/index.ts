@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
 import semver from "semver";
 import {
+	API_VERSION,
 	createReduckClient,
 	createRunFile,
 	getRun,
@@ -21,6 +22,7 @@ import { extraAuthParams, extraHeaders } from "./extra.js";
 import { deliverDownloads } from "./downloads.js";
 import { openBrowser } from "./open.js";
 import { registerFlockCommands, appTarget, put } from "./flock.js";
+import { registerApiCommand } from "./api.js";
 import {
 	apiStep,
 	batchOutcomes,
@@ -861,16 +863,18 @@ async function runCmd(opts: RunOpts): Promise<void> {
 // `run` goes to the app's run routes, through @reduck-ai/sdk. A file input is uploaded to the
 // app first (POST /api/runs/files, then a PUT of its bytes), and the run names it by its id.
 
+/** The credential and the headers of every request of the CLI to the app. */
+async function appHeaders(): Promise<Record<string, string>> {
+	return {
+		...(await resourceAuth(appTarget())),
+		...extraHeaders(),
+		// The app labels the runs it starts by this prefix as the CLI's.
+		"User-Agent": `reduck-cli/${VERSION}`
+	};
+}
+
 async function appClient() {
-	return createReduckClient({
-		baseUrl: appTarget(),
-		headers: {
-			...(await resourceAuth(appTarget())),
-			...extraHeaders(),
-			// The app labels the runs it starts by this prefix as the CLI's.
-			"User-Agent": `reduck-cli/${VERSION}`
-		}
-	});
+	return createReduckClient({ baseUrl: appTarget(), headers: await appHeaders() });
 }
 
 type AppClient = Awaited<ReturnType<typeof appClient>>;
@@ -1286,6 +1290,15 @@ Examples:
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
   $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title`
 	);
+
+registerApiCommand(program, {
+	appTarget,
+	headers: async () => ({
+		...(API_VERSION && { "Reduck-Version": API_VERSION }),
+		...(await appHeaders())
+	}),
+	publicHeaders: () => ({ ...extraHeaders(), "User-Agent": `reduck-cli/${VERSION}` })
+});
 
 // `reduck flock …` — deploy a folder as a hosted app and operate it afterwards. It speaks to
 // two hosts: the Reduck app owns the apps themselves (creating one, its releases, its secrets,
