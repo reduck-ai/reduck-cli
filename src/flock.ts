@@ -192,7 +192,7 @@ interface LinkFile {
 	host?: string;
 	/** The scope the image lives in. Its slug is manifest.json's. */
 	handle?: string;
-	/** The install `sql`, `files`, `config`, `secrets` and `task` act on. Set by `install`/`link`. */
+	/** The install `sql`, `files`, `config` and `task` act on. Set by `install`/`link`. */
 	app?: { id: string; handle: string };
 }
 
