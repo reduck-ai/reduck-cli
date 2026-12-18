@@ -11,7 +11,6 @@ export const VERSION = JSON.parse(
 	readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")
 ).version as string;
 
-
 const UPDATE_CHECK_TTL = 60 * 60 * 1000; // 1 hour
 
 function notifyIfOutdated(latest: string): void {

@@ -2,14 +2,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-// Auth state is keyed by MCP origin: a client_id / token set is only meaningful
-// relative to one authorization server, and each Reduck MCP fronts its own app.
-// The update-check cache stays global. Stored 0600.
-
 const CONFIG_DIR = join(homedir(), ".config", "reduck");
 // REDUCK_CONFIG names another credentials file, so you can keep several identities.
 const CONFIG_FILE = process.env.REDUCK_CONFIG ?? join(CONFIG_DIR, "config.json");
 
+// Auth state is keyed by MCP origin: a client_id / token set is only meaningful
+// relative to one authorization server, and each Reduck MCP fronts its own app.
+// The update-check cache stays global. Stored 0600.
 
 export interface StoredToken {
 	access_token: string;

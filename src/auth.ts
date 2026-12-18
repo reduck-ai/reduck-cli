@@ -215,14 +215,12 @@ async function startCallbackServer(): Promise<CallbackServer> {
 				return new Error("the answer does not match this login request");
 			const iss = params.get("iss");
 			if (iss !== expected?.issuer)
-				return new Error(
-					`iss mismatch: callback "${iss}" != authorization server "${expected?.issuer}"`
-				);
+				return new Error("the answer does not come from the server that was asked");
 			return null;
 		})();
 
 		const msg = failure
-			? `Login failed: ${failure.message}. Run the login command again.`
+			? `Login failed: ${failure.message.replace(/\.+$/, "")}. Run the login command again.`
 			: "You are signed in. You can close this tab.";
 		res.writeHead(200, {
 			"Content-Type": "text/html; charset=utf-8",
@@ -390,7 +388,7 @@ export async function login(mcpUrl: string, appUrl: string): Promise<void> {
 		for (const [k, v] of Object.entries(extra)) params.set(k, v);
 		const authUrl = `${as.authorization_endpoint}?${params}`;
 
-		console.error("Opening your browser for authentication…");
+		console.error("Opening your browser to sign in…");
 		openBrowser(authUrl);
 		// The values the environment added can be secrets: the copy-paste fallback hides them.
 		console.error(
