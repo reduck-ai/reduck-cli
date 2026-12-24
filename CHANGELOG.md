@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.0](https://github.com/reduck-ai/reduck-cli/compare/v4.0.2...v4.1.0) (2026-12-24)
+
+
+### Features
+
+* pull gets a script and its shared code as files, and push saves the changed ones as drafts ([#16](https://github.com/reduck-ai/reduck-cli/issues/16)) ([9a8efcf](https://github.com/reduck-ai/reduck-cli/commit/9a8efcfcf7e45712d613acbab711f4ec73fc4cf4))
+
 ## [4.0.2](https://github.com/reduck-ai/reduck-cli/compare/v4.0.1...v4.0.2) (2026-12-18)
 
 
