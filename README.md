@@ -64,6 +64,10 @@ Commands:
                                     browser, through the paired extension.
                                     Repeat --script to run several at once, each
                                     on its own browser.
+  pull [options] <script>           Get a script and the shared code it imports
+                                    as files, to read and edit them.
+  push [options] [dir]              Save the files that changed since `reduck
+                                    pull` as drafts.
   api [options] [path] [fields...]  Call a route of the REST API as your account
                                     and print the response.
   help [command]                    display help for command
@@ -133,6 +137,73 @@ Examples:
   $ npx @reduck-ai/cli@latest run --script site.com/a --script site.com/b   # both at once, a browser each
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
   $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title
+```
+
+<!-- /from -->
+
+### `pull`
+
+<!-- from: npx @reduck-ai/cli@latest pull --help -->
+
+```text
+Usage: npx @reduck-ai/cli@latest pull [options] <script>
+
+Get a script and the shared code it imports as files, to read and edit them.
+
+Arguments:
+  script       The script's address: [<handle>/]<host>/<slug>.
+
+Options:
+  --out <dir>  The folder to write to (default: ./<handle>/<host>/<slug>).
+  --history    Get the older versions too, in history/.
+  -h, --help   display help for command
+
+The folder holds:
+  current/         the live version: code.ts (or code.js), input.json and
+                   output.json (its schemas), version.json (its settings)
+  v16/             a draft, one folder each
+  history/v12/     an older version, with --history
+  libs/<host>.ts   the shared code that these versions import as lib:<host>
+
+To change the script, edit the folder of a draft, or copy current to a new
+folder and edit the copy. Then save with `reduck push`. A pull never replaces
+a change that you did not push.
+
+Examples:
+  $ npx @reduck-ai/cli@latest pull example.com/get_title
+  $ npx @reduck-ai/cli@latest pull @user/example.com/get_title --out ./get_title --history
+```
+
+<!-- /from -->
+
+### `push`
+
+<!-- from: npx @reduck-ai/cli@latest push --help -->
+
+```text
+Usage: npx @reduck-ai/cli@latest push [options] [dir]
+
+Save the files that changed since `reduck pull` as drafts.
+
+Arguments:
+  dir            The folder that `reduck pull` made. (default: ".")
+
+Options:
+  --note <text>  Why you made the change, kept with each version saved.
+  -h, --help     display help for command
+
+A changed draft is saved in place. A new folder, such as a copy of current,
+becomes a new draft. A changed file of libs/ becomes the next version of that
+shared code. The live versions do not change until you promote, except that the
+first version of a new shared code is live at once. Exit code 0 only if every
+change was saved.
+
+Examples:
+  $ cd @user/example.com/get_title && cp -r current fix   # then edit fix/code.ts
+  $ npx @reduck-ai/cli@latest push --note "Read the new title"
+  $ npx @reduck-ai/cli@latest run --script example.com/get_title --version-id <version_id>
+  $ npx @reduck-ai/cli@latest api -X POST scripts/@me/example.com/get_title/versions/<version_id>/promote
+  $ npx @reduck-ai/cli@latest api -X POST scripts/@me/example.com/lib/versions/<number>/promote   # shared code
 ```
 
 <!-- /from -->

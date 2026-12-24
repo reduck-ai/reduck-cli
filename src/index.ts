@@ -19,6 +19,7 @@ import { extractDetail } from "./errors.js";
 import { deliverDownloads } from "./downloads.js";
 import { registerFlockCommands, put } from "./flock.js";
 import { registerApiCommand } from "./api.js";
+import { registerScriptFilesCommands } from "./script_files.js";
 import { appTarget, mcpTarget } from "./targets.js";
 import { checkForUpdate, VERSION } from "./update.js";
 import {
@@ -489,6 +490,12 @@ Examples:
   $ npx @reduck-ai/cli@latest run --sequential --script site.com/login --script site.com/scrape max=5   # chain, one browser
   $ REDUCK_APP_URL=https://app.example.com REDUCK_MCP_URL=https://mcp.example.com npx @reduck-ai/cli@latest run --script example.com/title`
 );
+
+registerScriptFilesCommands(program, {
+	appTarget,
+	client: appClient,
+	parseAddress: parseScriptAddress
+});
 
 registerApiCommand(program, {
 	appTarget,
