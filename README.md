@@ -66,8 +66,9 @@ Commands:
                                     on its own browser.
   pull [options] <script>           Get a script and the shared code it imports
                                     as files, to read and edit them.
-  push [options] [dir]              Save the files that changed since `reduck
-                                    pull` as drafts.
+  push [options] [dir]              Save what changed since `reduck pull`: a
+                                    script as a draft, shared code as its next
+                                    version.
   api [options] [path] [fields...]  Call a route of the REST API as your account
                                     and print the response.
   help [command]                    display help for command
@@ -183,7 +184,8 @@ Examples:
 ```text
 Usage: npx @reduck-ai/cli@latest push [options] [dir]
 
-Save the files that changed since `reduck pull` as drafts.
+Save what changed since `reduck pull`: a script as a draft, shared code as its
+next version.
 
 Arguments:
   dir            The folder that `reduck pull` made. (default: ".")
@@ -192,11 +194,14 @@ Options:
   --note <text>  Why you made the change, kept with each version saved.
   -h, --help     display help for command
 
-A changed draft is saved in place. A new folder, such as a copy of current,
-becomes a new draft. A changed file of libs/ becomes the next version of that
-shared code. The live versions do not change until you promote, except that the
-first version of a new shared code is live at once. Exit code 0 only if every
-change was saved.
+A changed draft is saved in place. A new folder, such as a copy of current or a
+folder that you renamed, becomes a new draft. A changed file of libs/ becomes the
+next version of that shared code. The live versions do not change until you
+promote, except that the first version of a new shared code is live at once.
+Exit code 0 only if every change was saved.
+
+A run of a draft loads the live version of its shared code, not the one that you
+pushed. To bring an older version back, put its code in a copy of current.
 
 Examples:
   $ cd @user/example.com/get_title && cp -r current fix   # then edit fix/code.ts

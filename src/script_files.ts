@@ -8,7 +8,15 @@
 //   .reduck.json      what Reduck had at the last pull or push
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from "node:fs";
 import { join } from "node:path";
 import type { Command } from "@commander-js/extra-typings";
 import {
@@ -16,6 +24,7 @@ import {
 	getScript,
 	getScriptLib,
 	getScriptVersion,
+	listScriptLibVersions,
 	listScriptVersions,
 	patchDraftScriptVersion,
 	publishScriptLibVersion,
@@ -57,7 +66,7 @@ type Fields = Pick<ScriptVersion, "language" | "logged_in" | "side_effects"> & {
 type State = {
 	app: string;
 	script: { handle: string; host: string; slug: string };
-	/** `hash` is of the version as Reduck had it. */
+	/** By folder, `history/v12` included. `hash` is of the version as Reduck had it. */
 	folders: Record<string, { version_id: string; hash: string }>;
 	/** `versions` are those the file was: the pulled one, then each one pushed from it. */
 	libs: Record<string, { versions: number[]; hash: string }>;
@@ -81,6 +90,8 @@ async function answer<T>(
 ): Promise<T> {
 	const { data, error, response } = await call;
 	if (data !== undefined) return data;
+	// No answer at all: the request may have been served, so no one can say that it was refused.
+	if (!response && error instanceof Error) throw error;
 	const status = response?.status;
 	throw new ApiError(
 		status === 401 ? LOGIN_HINT : error ? extractDetail(error) : `Reduck answered ${status}`,
@@ -149,10 +160,16 @@ function writeFolder(folder: string, v: ScriptVersion & { content: string }): vo
 	writeFileSync(join(folder, CODE_FILES[v.language]), v.content);
 	writeFileSync(join(folder, INPUT_FILE), toJson(v.input_schema));
 	writeFileSync(join(folder, OUTPUT_FILE), toJson(v.output_schema));
+	writeVersionFile(folder, v);
+}
+
+function writeVersionFile(folder: string, v: ScriptVersion): void {
 	writeFileSync(
 		join(folder, VERSION_FILE),
 		toJson({
 			version: v.version_number,
+			version_id: v.id,
+			parent_version_id: v.parent_version_id,
 			logged_in: v.logged_in,
 			side_effects: v.side_effects
 		})
@@ -171,9 +188,11 @@ function readJson(folder: string, name: string): Record<string, unknown> {
 	return value as Record<string, unknown>;
 }
 
-/** The version a folder holds, and the number of the version it was copied from. The values of
- *  version.json go to Reduck as they are, which checks them. */
-function readFolder(folder: string): { version: unknown; fields: Fields } {
+type Folder = { version_id: string; parent_version_id: string | null; fields: Fields };
+
+/** What a folder holds, and the version it is or was copied from. The values go to Reduck as they
+ *  are, which checks them. */
+function readFolder(folder: string): Folder {
 	const missing = [INPUT_FILE, OUTPUT_FILE, VERSION_FILE].filter(
 		(name) => !existsSync(join(folder, name))
 	);
@@ -188,16 +207,19 @@ function readFolder(folder: string): { version: unknown; fields: Fields } {
 	if (languages.length > 1)
 		throw new Refusal(`Keep one of ${Object.values(CODE_FILES).join(" and ")}.`);
 	const [language] = languages;
-	const { version, logged_in, side_effects } = readJson(folder, VERSION_FILE);
+	const settings = readJson(folder, VERSION_FILE);
+	const absent = ["version_id", "logged_in", "side_effects"].filter((k) => !(k in settings));
+	if (absent.length) throw new Refusal(`${VERSION_FILE} has no ${absent.join(", no ")}.`);
 	return {
-		version,
+		version_id: settings.version_id as string,
+		parent_version_id: (settings.parent_version_id ?? null) as string | null,
 		fields: {
 			content: readFileSync(join(folder, CODE_FILES[language]), "utf8"),
 			language,
 			input_schema: readJson(folder, INPUT_FILE),
 			output_schema: readJson(folder, OUTPUT_FILE),
-			logged_in: logged_in as Fields["logged_in"],
-			side_effects: side_effects as Fields["side_effects"]
+			logged_in: settings.logged_in as Fields["logged_in"],
+			side_effects: settings.side_effects as Fields["side_effects"]
 		}
 	};
 }
@@ -218,13 +240,32 @@ const libPath = (dir: string, host: string) => join(dir, LIBS, `${host}.ts`);
 const libHash = (path: string): string | null =>
 	existsSync(path) ? hashLib(readFileSync(path, "utf8")) : null;
 
-const readState = (dir: string): State | null =>
-	existsSync(join(dir, STATE_FILE))
-		? (JSON.parse(readFileSync(join(dir, STATE_FILE), "utf8")) as State)
-		: null;
+const SITE = /^[\w-]+(\.[\w-]+)*$/;
 
-const writeState = (dir: string, state: State) =>
-	writeFileSync(join(dir, STATE_FILE), toJson(state));
+function readState(dir: string): State | null {
+	const path = join(dir, STATE_FILE);
+	if (!existsSync(path)) return null;
+	let state: State;
+	try {
+		state = JSON.parse(readFileSync(path, "utf8")) as State;
+	} catch {
+		throw new Error(`${path} is damaged: delete it, then pull again`);
+	}
+	// The names become paths, and the file may come with a folder that someone else shared.
+	for (const name of Object.keys(state.folders))
+		if (/[\\/]|^\.\.?$/.test(name.replace(/^history\/(?=v\d+$)/, "")))
+			throw new Error(`${path} names a folder outside ${dir}: ${name}`);
+	for (const host of Object.keys(state.libs))
+		if (!SITE.test(host)) throw new Error(`${path} names no site: ${host}`);
+	return state;
+}
+
+/** Whole or not at all: a push that is stopped here must not lose what it knows. */
+function writeState(dir: string, state: State): void {
+	const path = join(dir, STATE_FILE);
+	writeFileSync(`${path}.tmp`, toJson(state));
+	renameSync(`${path}.tmp`, path);
+}
 
 const addressOf = ({ handle, host, slug }: State["script"]) => `${handle}/${host}/${slug}`;
 
@@ -282,9 +323,11 @@ export async function pullScript(
 		...drafts.map((v) => [names.get(v.id) ?? `v${v.version_number}`, v] as const)
 	]);
 	const imported = new Set([...folders.values()].flatMap((v) => v.libraries ?? []));
-	const libs = await mapSome([...imported].sort(), async (host) => {
+	for (const v of older) folders.set(`${HISTORY}/v${v.version_number}`, v);
+	const hosts = new Set([...imported, ...Object.keys(before?.libs ?? {})]);
+	const libs = await mapSome([...hosts].sort(), async (host) => {
 		// The name becomes a path, and the script may be another user's.
-		if (!/^[\w-]+(\.[\w-]+)*$/.test(host)) throw new Error(`lib:${host} is not a site`);
+		if (!SITE.test(host)) throw new Error(`lib:${host} is not a site`);
 		return {
 			host,
 			lib: await orNull(answer(getScriptLib({ client, path: { handle: path.handle, host } })))
@@ -292,21 +335,28 @@ export async function pullScript(
 	});
 	const found = libs.flatMap(({ lib }) => (lib ? [lib] : []));
 
-	// Shared code pushed and not promoted: the file is ahead of the live version, so it stays.
+	// Shared code made from the live version, pushed and not promoted: the file stays as it is.
 	const ahead = (host: string, live: number) => {
 		const known = before?.libs[host];
-		return known !== undefined &&
-			(known.versions.at(-1) ?? 0) > live &&
+		return known?.versions.includes(live) &&
+			known.versions.at(-1) !== live &&
 			libHash(libPath(dir, host)) === known.hash
 			? known
 			: undefined;
 	};
+	// An older version never changes, so a pull without --history leaves those on disk.
+	const keptHistory = Object.entries(before?.folders ?? {}).filter(
+		([name]) => name.startsWith(`${HISTORY}/`) && !folders.has(name)
+	);
 	const after: State = {
 		app,
 		script: path,
-		folders: Object.fromEntries(
-			[...folders].map(([name, v]) => [name, { version_id: v.id, hash: hashFields(v) }])
-		),
+		folders: Object.fromEntries([
+			...keptHistory,
+			...[...folders].map(
+				([name, v]) => [name, { version_id: v.id, hash: hashFields(v) }] as const
+			)
+		]),
 		libs: {
 			...before?.libs,
 			...Object.fromEntries(
@@ -336,37 +386,46 @@ export async function pullScript(
 	if (unpushed.length)
 		throw new Error(
 			`nothing was pulled: ${unpushed.join(", ")} in ${dir} changed and would be replaced. ` +
-				"Push first, or delete what you do not want to keep, then pull again"
+				`${before ? "Push first, or delete" : "Move them elsewhere, or delete"} what you do not want to keep, then pull again`
 		);
-
-	for (const name of Object.keys(before?.folders ?? {}))
-		if (!folders.has(name)) removeFolder(join(dir, name));
-	for (const [name, v] of folders) writeFolder(join(dir, name), v);
-	for (const v of older) writeFolder(join(dir, HISTORY, `v${v.version_number}`), v);
-	mkdirSync(join(dir, LIBS), { recursive: true });
-	for (const { host, latest_version: v } of found)
-		if (!ahead(host, v.version_number)) writeFileSync(libPath(dir, host), v.content);
-	writeState(dir, after);
 
 	const line = (name: string, what: string, note?: string | null) =>
 		`  ${name}: ${what}${note ? `. ${note.split("\n")[0]}` : ""}`;
+	for (const name of Object.keys(before?.folders ?? {}))
+		if (!after.folders[name]) removeFolder(join(dir, name));
+	for (const [name, v] of folders) writeFolder(join(dir, name), v);
+	mkdirSync(join(dir, LIBS), { recursive: true });
+	const libLines = libs.flatMap(({ host, lib }) => {
+		if (!lib)
+			return imported.has(host)
+				? [`  lib:${host}: imported, but it does not exist, or you cannot read it`]
+				: [];
+		const { version_number: live, content, note } = lib.latest_version;
+		const versions = before?.libs[host]?.versions ?? [];
+		const pushed = versions.length > 1 ? versions.at(-1) : undefined;
+		if (ahead(host, live))
+			return [`  ${LIBS}/${host}.ts: shared code v${pushed}, not live (v${live} is)`];
+		writeFileSync(libPath(dir, host), content);
+		return [
+			line(`${LIBS}/${host}.ts`, `shared code v${live}`, note),
+			...(pushed && pushed > live && !versions.includes(live)
+				? [
+						`    v${pushed}, which you had, was not made from v${live}: to promote it would undo v${live}`
+					]
+				: [])
+		];
+	});
+	writeState(dir, after);
+
 	return [
 		dir,
-		...[...folders].map(([name, v]) =>
-			line(name, `${v.draft ? "draft" : "live version,"} v${v.version_number}`, v.note)
-		),
+		...[...folders]
+			.filter(([name]) => !name.startsWith(`${HISTORY}/`))
+			.map(([name, v]) =>
+				line(name, `${v.draft ? "draft" : "live version,"} v${v.version_number}`, v.note)
+			),
 		...(older.length ? [line(HISTORY, `${older.length} older versions`)] : []),
-		...libs.map(({ host, lib }) => {
-			if (!lib) return line(`lib:${host}`, "imported, but this shared code does not exist");
-			const { version_number, note } = lib.latest_version;
-			const pushed = ahead(host, version_number)?.versions.at(-1);
-			return pushed
-				? line(
-						`${LIBS}/${host}.ts`,
-						`shared code v${pushed}, not live (v${version_number} is)`
-					)
-				: line(`${LIBS}/${host}.ts`, `shared code v${version_number}`, note);
-		})
+		...libLines
 	].join("\n");
 }
 
@@ -377,96 +436,160 @@ async function pushLib(
 	state: State,
 	host: string,
 	content: string,
+	imported: boolean,
 	note?: string
 ): Promise<string> {
 	const path = { handle: state.script.handle, host };
 	const known = state.libs[host];
+	const record = (version: number) => {
+		const versions = [...(known?.versions ?? []), version];
+		state.libs[host] = { versions, hash: hashLib(content) };
+	};
 	const live = (await orNull(answer(getScriptLib({ client, path }))))?.latest_version;
 	// A version replaces the whole file: one made from an older file would undo the live one.
-	if (live && !known?.versions.includes(live.version_number))
+	if (live && !known?.versions.includes(live.version_number)) {
+		if (hashLib(live.content) === hashLib(content)) {
+			record(live.version_number);
+			return `already live as v${live.version_number}`;
+		}
 		throw new Refusal(
 			`Reduck has v${live.version_number} of this shared code, which this file was not made from. ` +
-				`Move the file out of ${LIBS}, pull again, then make your change in the file you get.`
+				`Move the file out of ${LIBS}, ${known ? "" : `push a version that imports lib:${host}, `}` +
+				"pull again, then make your change in the file you get."
 		);
-	const saved = await answer(
-		publishScriptLibVersion({ client, path, body: { content, ...(note ? { note } : {}) } })
-	);
-	state.libs[host] = {
-		versions: [...(known?.versions ?? []), saved.version_number],
-		hash: hashLib(content)
-	};
-	return [
-		`saved as v${saved.version_number}, ${saved.latest ? "live now" : "not live until you promote it"}`,
-		...saved.warnings
-	].join("\n  ");
+	}
+	// A first version is live at once, and no route deletes it.
+	if (!live && !imported)
+		throw new Refusal(
+			`This shared code does not exist, and no code here imports lib:${host}. ` +
+				"Import it to create it, or move the file elsewhere."
+		);
+	try {
+		const saved = await answer(
+			publishScriptLibVersion({ client, path, body: { content, ...(note ? { note } : {}) } })
+		);
+		record(saved.version_number);
+		return [
+			`saved as v${saved.version_number}, ${saved.latest ? "live now" : "not live until you promote it"}`,
+			...saved.warnings
+		].join("\n  ");
+	} catch (e) {
+		if (!(e instanceof ApiError && e.code === "no_changes")) throw e;
+		// The newest version has this text: a push whose answer was lost, or someone else's.
+		const newest = await answer(
+			listScriptLibVersions({ client, path, query: { page_size: 1 } })
+		);
+		const { version_number, latest } = newest.data[0];
+		record(version_number);
+		return `already saved as v${version_number}, ${latest ? "live now" : "not live until you promote it"}`;
+	}
 }
+
+async function patchDraft(
+	client: Client,
+	state: State,
+	known: State["folders"][string],
+	fields: Fields,
+	note?: string
+): Promise<ScriptVersion> {
+	const path = { ...state.script, version_id: known.version_id };
+	const remote = await orNull(answer(getScriptVersion({ client, path })));
+	if (!remote?.draft)
+		throw new Refusal(
+			`${remote ? "This version is promoted, so it never changes" : "This draft does not exist anymore"}. ` +
+				"Rename the folder to save it as a new draft."
+		);
+	const remoteHash = hashFields(withCode(remote));
+	// Equal to what is on disk: an earlier push saved it, and stopped before it could say so.
+	if (remoteHash !== known.hash && remoteHash !== hashFields(fields))
+		throw new Refusal(
+			"Someone changed this draft since you pulled it. Rename the folder to keep your change, " +
+				"then pull again to get theirs."
+		);
+	if (fields.side_effects === "undetermined" && remote.side_effects !== "undetermined")
+		throw new Refusal(`${VERSION_FILE}: side_effects must be none or write.`);
+	return answer(
+		patchDraftScriptVersion({
+			client,
+			path,
+			body: { ...bodyOf(fields), ...(note ? { note } : {}) }
+		})
+	);
+}
+
+async function createDraft(
+	client: Client,
+	state: State,
+	{ version_id, parent_version_id, fields }: Folder,
+	note?: string
+): Promise<ScriptVersion> {
+	const path = state.script;
+	const hash = hashFields(fields);
+	const same = Object.entries(state.folders).find(([, f]) => f.hash === hash);
+	if (same) throw new Refusal(`It is the same as ${same[0]}, which Reduck has. Change it first.`);
+
+	// A push whose answer was lost made this draft: another one would be its duplicate.
+	const pulled = new Set(Object.values(state.folders).map((f) => f.version_id));
+	const others = (await listVersions(client, path, "true")).filter((v) => !pulled.has(v.id));
+	const read = await mapSome(others, ({ id }) =>
+		answer(getScriptVersion({ client, path: { ...path, version_id: id } }))
+	);
+	const saved = read.find((v) => hashFields(withCode(v)) === hash);
+	if (saved) return saved;
+
+	const source = await orNull(
+		answer(getScriptVersion({ client, path: { ...path, version_id } }))
+	);
+	// A copy of a draft is another change to the version that this draft changes.
+	const parent = source && !source.draft ? source.id : parent_version_id;
+	return answer(
+		createDraftScriptVersion({
+			client,
+			path,
+			body: {
+				...bodyOf(fields),
+				...(parent ? { parent_version_id: parent } : {}),
+				note:
+					note ??
+					(source ? `Made from v${source.version_number}` : "Made from a deleted draft")
+			}
+		})
+	);
+}
+
+/** "undetermined" cannot be declared: left out, the version keeps what it has. */
+const bodyOf = ({ side_effects, ...rest }: Fields) => ({
+	...rest,
+	...(side_effects === "undetermined" ? {} : { side_effects })
+});
 
 async function pushFolder(
 	client: Client,
 	state: State,
 	name: string,
-	folder: string,
-	versions: () => Promise<ScriptVersionSummary[]>,
+	path: string,
 	note?: string
 ): Promise<string> {
 	if (name === CURRENT)
 		throw new Refusal(
 			"The live version never changes. Rename this folder to save it as a new draft, then pull again."
 		);
-	const { version, fields } = readFolder(folder);
-	const { side_effects, ...rest } = fields;
-	const body = {
-		...rest,
-		// "undetermined" cannot be declared: left out, the version keeps what it has.
-		...(side_effects === "undetermined" ? {} : { side_effects })
-	};
-	const path = state.script;
+	if (name.startsWith(`${HISTORY}/`))
+		throw new Refusal(
+			`An older version never changes. Move this folder out of ${HISTORY} and give it another name to save it as a new draft.`
+		);
+	const folder = readFolder(path);
 	const known = state.folders[name];
-	let saved: ScriptVersion;
-	if (known) {
-		const versionPath = { ...path, version_id: known.version_id };
-		const remote = await orNull(answer(getScriptVersion({ client, path: versionPath })));
-		if (!remote?.draft)
-			throw new Refusal(
-				`${remote ? "This version is promoted, so it never changes" : "This draft does not exist anymore"}. ` +
-					"Rename the folder to save it as a new draft."
-			);
-		const remoteHash = hashFields(withCode(remote));
-		// Equal to what is on disk: an earlier push saved it, and stopped before it could say so.
-		if (remoteHash !== known.hash && remoteHash !== hashFields(fields))
-			throw new Refusal(
-				"Someone changed this draft since you pulled it. Rename the folder to keep your change, " +
-					"then pull again to get theirs."
-			);
-		saved = await answer(
-			patchDraftScriptVersion({
-				client,
-				path: versionPath,
-				body: { ...body, ...(note ? { note } : {}) }
-			})
-		);
-	} else {
-		// A later pull gives this name to the folder of a draft.
-		if (/^v\d+$/.test(name))
-			throw new Refusal("Give the folder a name that is not a version number.");
-		const source = (await versions()).find((v) => v.version_number === version);
-		if (!source)
-			throw new Refusal(`${VERSION_FILE}: the script has no version ${String(version)}.`);
-		// A copy of a draft is another change to the version that this draft changes.
-		const parent = source.draft ? source.parent_version_id : source.id;
-		saved = await answer(
-			createDraftScriptVersion({
-				client,
-				path,
-				body: {
-					...body,
-					...(parent ? { parent_version_id: parent } : {}),
-					note: note ?? `Made from v${source.version_number}`
-				}
-			})
-		);
-	}
+	// Another version_id: the folder is a new copy, under the name of an earlier one.
+	const isKnown = known?.version_id === folder.version_id;
+	// A later pull gives this name to the folder of a draft.
+	if (!isKnown && /^v\d+$/.test(name))
+		throw new Refusal("Give the folder a name that is not a version number.");
+	const saved = isKnown
+		? await patchDraft(client, state, known, folder.fields, note)
+		: await createDraft(client, state, folder, note);
 	state.folders[name] = { version_id: saved.id, hash: hashFields(withCode(saved)) };
+	if (!isKnown) writeVersionFile(path, saved);
 	return `saved as draft v${saved.version_number}, version_id ${saved.id}`;
 }
 
@@ -499,7 +622,7 @@ export async function pushScript(
 			refused++;
 			let reason = e.message;
 			if (e instanceof ApiError && e.code === "no_changes")
-				reason = "Reduck has a version with the same code.";
+				reason = "It is the same as the version it was copied from.";
 			// Reduck hides from a reader of a public script that they cannot change it.
 			else if (e instanceof ApiError && e.status === 404)
 				reason = "The script does not exist anymore, or you cannot change it.";
@@ -507,26 +630,40 @@ export async function pushScript(
 		}
 	};
 
-	const libFiles = existsSync(join(dir, LIBS))
-		? readdirSync(join(dir, LIBS)).filter((f) => f.endsWith(".ts") && !f.startsWith("."))
-		: [];
-	for (const file of libFiles) {
-		const host = file.slice(0, -".ts".length);
+	const list = (folder: string) =>
+		existsSync(join(dir, folder)) ? readdirSync(join(dir, folder)) : [];
+	const folders = [
+		...list(".").filter((name) => name !== HISTORY && name !== LIBS),
+		...list(HISTORY).map((name) => `${HISTORY}/${name}`)
+	].flatMap((name) => {
+		const hash = diskHash(join(dir, name));
+		return hash === null ? [] : [{ name, hash }];
+	});
+	const imports = (host: string) =>
+		folders.some(({ name }) =>
+			Object.values(CODE_FILES)
+				.map((file) => join(dir, name, file))
+				.some(
+					(file) =>
+						existsSync(file) &&
+						new RegExp(`["']lib:${host.replaceAll(".", "\\.")}["']`).test(
+							readFileSync(file, "utf8")
+						)
+				)
+		);
+
+	for (const file of list(LIBS)) {
+		const host = file.replace(/\.ts$/, "");
+		if (host === file || !SITE.test(host)) continue;
 		const content = readFileSync(join(dir, LIBS, file), "utf8");
 		if (hashLib(content) === state.libs[host]?.hash) continue;
-		await save(`${LIBS}/${file}`, () => pushLib(client, state, host, content, note));
+		await save(`${LIBS}/${file}`, () =>
+			pushLib(client, state, host, content, imports(host), note)
+		);
 	}
-
-	let listed: Promise<ScriptVersionSummary[]> | undefined;
-	const versions = () => (listed ??= listVersions(client, state.script));
-	const names = readdirSync(dir, { withFileTypes: true })
-		.filter((e) => e.isDirectory() && e.name !== HISTORY && e.name !== LIBS)
-		.map((e) => e.name);
-	for (const name of names) {
-		const hash = diskHash(join(dir, name));
-		if (hash === null || hash === state.folders[name]?.hash) continue;
-		await save(name, () => pushFolder(client, state, name, join(dir, name), versions, note));
-	}
+	for (const { name, hash } of folders)
+		if (hash !== state.folders[name]?.hash)
+			await save(name, () => pushFolder(client, state, name, join(dir, name), note));
 	if (!saved && !refused) console.log("Nothing changed, so nothing was saved.");
 	return refused === 0;
 }
@@ -574,7 +711,9 @@ Examples:
 		.command("push")
 		.argument("[dir]", "The folder that `reduck pull` made.", ".")
 		.option("--note <text>", "Why you made the change, kept with each version saved.")
-		.description("Save the files that changed since `reduck pull` as drafts.")
+		.description(
+			"Save what changed since `reduck pull`: a script as a draft, shared code as its next version."
+		)
 		.action(async (dir, opts) => {
 			const saved = await pushScript(await deps.client(), deps.appTarget(), dir, opts.note);
 			if (!saved) process.exitCode = 1;
@@ -582,11 +721,14 @@ Examples:
 		.addHelpText(
 			"after",
 			`
-A changed draft is saved in place. A new folder, such as a copy of current,
-becomes a new draft. A changed file of libs/ becomes the next version of that
-shared code. The live versions do not change until you promote, except that the
-first version of a new shared code is live at once. Exit code 0 only if every
-change was saved.
+A changed draft is saved in place. A new folder, such as a copy of current or a
+folder that you renamed, becomes a new draft. A changed file of libs/ becomes the
+next version of that shared code. The live versions do not change until you
+promote, except that the first version of a new shared code is live at once.
+Exit code 0 only if every change was saved.
+
+A run of a draft loads the live version of its shared code, not the one that you
+pushed. To bring an older version back, put its code in a copy of current.
 
 Examples:
   $ cd @user/example.com/get_title && cp -r current fix   # then edit fix/code.ts

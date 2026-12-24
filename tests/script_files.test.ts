@@ -34,7 +34,7 @@ type Version = Record<string, unknown> & {
 	draft: boolean;
 	content: string;
 };
-type Lib = { version_number: number; content: string; note: null };
+type Lib = { version_number: number; content: string; note: null; latest?: boolean };
 
 let server: Server;
 let host = "";
@@ -45,6 +45,8 @@ let live = "";
 let libs: Lib[] = [];
 let liveLib = 0;
 let readOnly = false;
+// The app serves the next write, and its answer never arrives.
+let loseAnswer = false;
 let writes: { method: string; url: string; body: Record<string, unknown> }[] = [];
 
 const version = (n: number, over: Partial<Version> = {}): Version => ({
@@ -76,6 +78,11 @@ before(async () => {
 			const method = req.method ?? "";
 			if (method !== "GET") writes.push({ method, url: path, body });
 			const send = (status: number, value: unknown) => {
+				if (loseAnswer && method !== "GET") {
+					loseAnswer = false;
+					req.socket.destroy();
+					return;
+				}
 				res.writeHead(status, { "Content-Type": "application/json" });
 				res.end(JSON.stringify(value));
 			};
@@ -95,7 +102,7 @@ before(async () => {
 			}
 			if (path === `${OWNED}/versions`) {
 				if (readOnly) return send(404, { error: "Script not found" });
-				const n = versions.length + 1;
+				const n = Math.max(...versions.map((v) => v.version_number)) + 1;
 				versions.push(version(n, { ...body, draft: true }));
 				return send(201, { ...versions.at(-1), diff: { fields: {} } });
 			}
@@ -111,7 +118,13 @@ before(async () => {
 					? send(200, { host: "example.com", latest_version, dependents: [] })
 					: send(404, { error: "Lib not found" });
 			}
+			if (path === `${LIB}/versions` && method === "GET") {
+				const data = libs.map((l) => ({ ...l, latest: l.version_number === liveLib }));
+				return send(200, { data: data.reverse(), has_next_page: false, total_count: 1 });
+			}
 			if (path === `${LIB}/versions`) {
+				if (libs.at(-1)?.content === body.content.trim())
+					return send(409, { error: "No changes", code: "no_changes" });
 				if (body.content.includes("BROKEN"))
 					return send(422, { error: "line 1: BROKEN", code: "type_errors" });
 				libs.push({
@@ -140,6 +153,7 @@ beforeEach(() => {
 	libs = [{ version_number: 1, content: "export const f = (n: number) => n;", note: null }];
 	liveLib = 1;
 	readOnly = false;
+	loseAnswer = false;
 	writes = [];
 	dir = mkdtempSync(join(tmp, "case-"));
 });
@@ -175,6 +189,8 @@ test("pull writes the live version, each draft and their shared code, at the scr
 	assert.equal(read("libs/example.com.ts"), libs[0].content);
 	assert.deepEqual(JSON.parse(read("current/version.json")), {
 		version: 2,
+		version_id: "id-2",
+		parent_version_id: "id-1",
 		logged_in: false,
 		side_effects: "none"
 	});
@@ -224,6 +240,8 @@ test("push saves a draft in place, a copy as a new draft, and nothing the second
 test("a copy of a draft is a change to the version that the draft changes", async () => {
 	await pull();
 	cpSync(file("v3"), file("other"), { recursive: true });
+	assert.match((await push()).stdout, /other: NOT saved. It is the same as v3/);
+	edit("other/code.ts", "f(3)", "f(4)");
 	await push();
 	assert.equal(writes[0].body.parent_version_id, "id-2");
 	assert.equal(writes[0].body.note, "Made from v3");
@@ -240,8 +258,10 @@ test("push refuses the live version, a bad folder and a bad name, and saves the 
 	edit("current/code.ts", "f(2)", "f(0)");
 	for (const name of ["ok", "broken", "partial", "v9"])
 		cpSync(file("v3"), file(name), { recursive: true });
+	edit("ok/code.ts", "f(3)", "f(4)");
 	writeFileSync(file("broken/input.json"), "{");
 	rmSync(file("partial/output.json"));
+	edit("v9/code.ts", "f(3)", "f(9)");
 	const { code, stdout } = await push();
 	assert.equal(code, 1);
 	assert.match(stdout, /current: NOT saved. The live version never changes/);
@@ -334,7 +354,111 @@ test("a script that the account can only read is pulled, and its push says so", 
 	readOnly = true;
 	await pull();
 	cpSync(file("current"), file("fix"), { recursive: true });
+	edit("fix/code.ts", "f(2)", "f(22)");
 	const { code, stdout } = await push();
 	assert.equal(code, 1);
 	assert.match(stdout, /fix: NOT saved. .* you cannot change it/);
+});
+
+test("a draft deleted on Reduck is saved again under another name, from the same parent", async () => {
+	await pull();
+	edit("v3/code.ts", "f(3)", "f(33)");
+	versions = versions.filter((v) => v.id !== "id-3");
+	assert.match((await push()).stdout, /v3: NOT saved. This draft does not exist anymore/);
+	renameSync(file("v3"), file("mine"));
+	assert.match((await push()).stdout, /mine: saved as draft v3/);
+	assert.equal(writes.at(-1)?.body.parent_version_id, "id-2");
+});
+
+test("a name used again is a new draft: the earlier one keeps its code", async () => {
+	await pull();
+	cpSync(file("current"), file("fix"), { recursive: true });
+	edit("fix/code.ts", "f(2)", "f(22)");
+	await push();
+	rmSync(file("fix"), { recursive: true });
+	cpSync(file("current"), file("fix"), { recursive: true });
+	edit("fix/code.ts", "f(2)", "f(222)");
+	assert.match((await push()).stdout, /fix: saved as draft v5/);
+	assert.match(versions[3].content, /f\(22\)/);
+	const { stdout } = await pull();
+	assert.match(stdout, /fix: draft v5/);
+	assert.match(stdout, /v4: draft v4/);
+});
+
+test("a push whose answer was lost is not saved twice", async () => {
+	await pull();
+	cpSync(file("current"), file("fix"), { recursive: true });
+	edit("fix/code.ts", "f(2)", "f(22)");
+	loseAnswer = true;
+	assert.match((await push()).stderr, /Could not connect/);
+	assert.match((await push()).stdout, /fix: saved as draft v4/);
+	assert.equal(versions.length, 4);
+
+	edit("libs/example.com.ts", "=> n", "=> n + 1");
+	loseAnswer = true;
+	assert.equal((await push()).code, 1);
+	const again = await push();
+	assert.equal(again.code, 0);
+	assert.match(again.stdout, /already saved as v2, not live/);
+	assert.equal(libs.length, 2);
+	assert.equal((await pull()).code, 0);
+});
+
+test("an older version is never saved, nor its change lost", async () => {
+	await pull("--history");
+	edit("history/v1/code.ts", "f(1)", "f(11)");
+	assert.match((await push()).stdout, /history\/v1: NOT saved. An older version never changes/);
+	assert.match((await pull("--history")).stderr, /nothing was pulled: history\/v1/);
+	assert.equal((await pull()).code, 1);
+	renameSync(file("history/v1"), file("old"));
+	assert.match((await push()).stdout, /old: saved as draft v4/);
+	assert.equal((await pull()).code, 0);
+	assert.equal((await pull("--history")).code, 0);
+	await pull();
+	assert.ok(existsSync(file("history/v1")));
+});
+
+test("new shared code is created only when the code here imports it", async () => {
+	libs = [];
+	await pull();
+	writeFileSync(file("libs/example.com.ts"), "export const f = 1;");
+	writeFileSync(file("libs/example.com.orig.ts"), "export const f = 1;");
+	const { code, stdout } = await push();
+	assert.equal(code, 1);
+	assert.match(stdout, /libs\/example\.com\.ts: saved as v1/);
+	assert.match(stdout, /orig\.ts: NOT saved. .*no code here imports lib:example\.com\.orig/);
+});
+
+test("a pull says when the shared code pushed is not made from the live version", async () => {
+	await pull();
+	edit("libs/example.com.ts", "=> n", "=> n + 1");
+	await push();
+	libs.push({ version_number: 3, content: "theirs", note: null });
+	edit("libs/example.com.ts", "+ 1", "+ 2");
+	await push();
+	liveLib = 3;
+	assert.match((await pull()).stdout, /v4, which you had, was not made from v3/);
+	assert.equal(read("libs/example.com.ts"), "theirs");
+});
+
+test("a setting that Reduck would not take is refused, not saved again and again", async () => {
+	await pull();
+	edit("v3/version.json", '"none"', '"undetermined"');
+	assert.match((await push()).stdout, /side_effects must be none or write/);
+	writeFileSync(file("v3/version.json"), '{"version_id":"id-3","side_effects":"none"}');
+	assert.match((await push()).stdout, /version\.json has no logged_in/);
+	assert.deepEqual(writes, []);
+});
+
+test("a damaged state file is named, and one that points outside the folder is refused", async () => {
+	await pull();
+	const state = read(".reduck.json");
+	writeFileSync(file(".reduck.json"), state.slice(0, 40));
+	assert.match((await push()).stderr, /\.reduck\.json is damaged: delete it/);
+	rmSync(file(".reduck.json"));
+	assert.equal((await pull()).code, 0);
+	for (const name of ["../victim", "..", "history/../../victim"]) {
+		writeFileSync(file(".reduck.json"), state.replace('"current"', JSON.stringify(name)));
+		assert.match((await pull()).stderr, /names a folder outside/);
+	}
 });
